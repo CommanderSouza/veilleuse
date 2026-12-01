@@ -1,5 +1,7 @@
 #include "viewer.h"
 
+#include "manual_layout.h"
+
 #include "core/input/key_modifiers.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "core/deferred_call.h"
@@ -66,7 +68,8 @@ void place(Renderer& renderer, Node& node, float x, float y, float width, float 
 } // namespace
 
 void Viewer::buildScene() {
-  m_root = ui::box({.fill = colorSpecFromRole(ColorRole::Surface)});
+  m_root = std::make_unique<ManualBox>();
+  m_root->setFill(colorSpecFromRole(ColorRole::Surface));
   m_root->setAnimationManager(&m_animations);
   buildCanvas();
   buildSidebar();
@@ -91,7 +94,7 @@ void Viewer::buildHeader() {
       iconButton("info-circle", "Properties (Alt+Enter)",
                  [this] { setPanel(m_panel == Panel::Properties ? Panel::None : Panel::Properties); }, &m_infoButton),
       iconButton("dots-vertical", "Main menu (F10)", [this] { setMenu(!m_menuFrame->visible()); }, &m_menuButton)));
-  header->addChild(ui::label({.out = &m_title, .text = "Veilleuse", .fontSize = Style::fontSizeBody,
+  header->addChild(ui::label({.out = &m_title, .text = "", .fontSize = Style::fontSizeBody,
                              .fontWeight = FontWeight::SemiBold, .color = colorSpecFromRole(ColorRole::OnSurface),
                              .maxLines = 1, .textAlign = TextAlign::Center, .ellipsize = TextEllipsize::Middle}));
   m_root->addChild(std::move(header));
@@ -229,8 +232,10 @@ void Viewer::buildFindBar() {
 }
 
 void Viewer::buildSidebar() {
-  auto sidebar = ui::box({.out = &m_sidebar, .fill = colorSpecFromRole(ColorRole::SurfaceContainerLow),
-                          .visible = false});
+  auto sidebar = std::make_unique<ManualBox>();
+  m_sidebar = sidebar.get();
+  sidebar->setFill(colorSpecFromRole(ColorRole::SurfaceContainerLow));
+  sidebar->setVisible(false);
   sidebar->setClipChildren(true);
   sidebar->addChild(ui::segmented({.out = &m_sidebarTabs,
                                    .options = std::vector<ui::SegmentedOption>{
