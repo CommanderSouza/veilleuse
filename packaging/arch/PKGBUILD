@@ -1,0 +1,39 @@
+pkgname=veilleuse
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='A native Wayland PDF viewer with Noctalia UI'
+arch=('x86_64')
+license=('MIT')
+depends=(
+  'cairo' 'fontconfig' 'freetype2' 'glib2' 'glibc' 'harfbuzz' 'hicolor-icon-theme'
+  'libgcc' 'libglvnd' 'libportal' 'libstdc++' 'libxkbcommon' 'pango' 'poppler-glib'
+  'shared-mime-info' 'wayland' 'xdg-desktop-portal'
+)
+makedepends=('meson' 'ninja' 'nlohmann-json' 'pkgconf' 'stb' 'tomlplusplus' 'wayland-protocols')
+checkdepends=('desktop-file-utils')
+
+_luciole_commit=cd3f9cb052ef557dac1079c60404b80b75c585c6
+_luciole_archive="luciole-${_luciole_commit}.tar.gz"
+source=(
+  "${pkgname}-${pkgver}.tar.gz"
+  "${_luciole_archive}::https://codeload.github.com/noctalia-dev/luciole/tar.gz/${_luciole_commit}"
+)
+noextract=("$_luciole_archive")
+sha256sums=('SKIP' '1f992c595b732d386320aac1e944ab0d9ca837416ecf2c2e1e6bf1f0b7f18a0e')
+
+build() {
+  export CFLAGS="$CFLAGS -march=x86-64 -mtune=generic"
+  export CXXFLAGS="$CXXFLAGS -march=x86-64 -mtune=generic"
+  MESON_PACKAGE_CACHE_DIR="$srcdir" arch-meson "${pkgname}-${pkgver}" build --wrap-mode=nodownload
+  meson compile -C build
+}
+
+check() {
+  meson test -C build --print-errorlogs
+  build/veilleuse --version
+  desktop-file-validate "${pkgname}-${pkgver}/assets/local.veilleuse.Viewer.desktop"
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir" --no-rebuild
+}

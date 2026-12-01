@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Veilleuse
+GenericName=Document Viewer
+Comment=Read PDF documents
+Exec=veilleuse -- %f
+Icon=local.veilleuse.Viewer
+Terminal=false
+Categories=Office;Viewer;
+MimeType=application/pdf;
+Keywords=PDF;Document;Viewer;Reader;Papers;
+StartupNotify=true

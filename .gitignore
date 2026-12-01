@@ -1,0 +1,8 @@
+/build*/
+/dist/
+/subprojects/.wraplock
+/subprojects/luciole-*/
+/subprojects/packagecache/
+/packaging/arch/*.tar.*
+/packaging/arch/pkg/
+/packaging/arch/src/

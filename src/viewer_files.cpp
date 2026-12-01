@@ -1,0 +1,412 @@
+#include "viewer.h"
+
+#include "pdf_worker.h"
+#include "ui/controls/box.h"
+#include "ui/controls/glyph.h"
+#include "ui/controls/input.h"
+#include "ui/controls/label.h"
+#include "ui/controls/scroll_view.h"
+
+#include <algorithm>
+#include <format>
+#include <gio/gio.h>
+#include <libportal/portal.h>
+#include <thread>
+
+namespace fs = std::filesystem;
+
+namespace veilleuse {
+
+struct LoadedDocument {
+  fs::path path;
+  std::string password;
+  std::optional<PdfDocument> document;
+  DocumentLayout layout;
+  std::optional<OpenFailure> failure;
+};
+
+namespace {
+constexpr auto reloadDelay = std::chrono::milliseconds(600);
+constexpr float restoreMargin = Style::spaceLg;
+
+void loadDocument(GTask* task, gpointer, gpointer data, GCancellable*) {
+  auto& loaded = *static_cast<LoadedDocument*>(data);
+  auto document = PdfDocument::open(loaded.path, loaded.password);
+  if (!document) {
+    loaded.failure = std::move(document.error());
+  } else {
+    loaded.layout = document->describe();
+    if (loaded.layout.pages.empty()) {
+      loaded.failure = OpenFailure{.message = "The document has no pages."};
+    } else {
+      loaded.document = std::move(*document);
+    }
+  }
+  g_task_return_boolean(task, true);
+}
+
+std::string displayName(const fs::path& path) {
+  const std::unique_ptr<char, decltype(&g_free)> name(g_filename_display_basename(path.c_str()), g_free);
+  return name.get();
+}
+
+PdfWorker::Opener opener(fs::path path, std::string password) {
+  return [path = std::move(path), password = std::move(password)]() -> std::optional<PdfDocument> {
+    auto document = PdfDocument::open(path, password);
+    return document ? std::optional(std::move(*document)) : std::nullopt;
+  };
+}
+
+// Joins a worker away from the UI thread; its pending results are ignored by generation.
+void retire(std::unique_ptr<PdfWorker> worker) {
+  if (worker) {
+    std::thread([worker = std::move(worker)]() mutable { worker.reset(); }).detach();
+  }
+}
+} // namespace
+
+std::string Viewer::documentKey() const {
+  return m_path.string();
+}
+
+void Viewer::openDocument(fs::path path, std::string password, bool keepPosition) {
+  std::error_code error;
+  path = fs::absolute(path, error);
+  if (error || path.filename().empty()) {
+    showNotice("Choose a local PDF document.", true);
+    return;
+  }
+  if (m_loadCancel) {
+    g_cancellable_cancel(m_loadCancel);
+    g_clear_object(&m_loadCancel);
+  }
+  if (!keepPosition) {
+    rememberState();
+  }
+  m_loading = true;
+  const auto generation = ++m_generation;
+  if (m_layout.pages.empty()) {
+    m_status->setVisible(false);
+    m_loadingGlyph->setVisible(true);
+    m_title->setText(displayName(path));
+  }
+  m_loadCancel = g_cancellable_new();
+  auto* task = g_task_new(nullptr, m_loadCancel, +[](GObject*, GAsyncResult* result, gpointer data) {
+    const std::unique_ptr<Callback> callback(static_cast<Callback*>(data));
+    if (callback->lifetime.expired() || g_cancellable_is_cancelled(g_task_get_cancellable(G_TASK(result)))) {
+      return;
+    }
+    auto& viewer = *callback->viewer;
+    if (callback->generation != viewer.m_generation) {
+      return;
+    }
+    g_clear_object(&viewer.m_loadCancel);
+    auto* loaded = static_cast<LoadedDocument*>(g_task_get_task_data(G_TASK(result)));
+    viewer.finishLoad(std::make_unique<LoadedDocument>(std::move(*loaded)));
+  }, new Callback{this, m_lifetime, generation});
+  g_task_set_task_data(task, new LoadedDocument{.path = path, .password = std::move(password)},
+                       +[](gpointer data) { delete static_cast<LoadedDocument*>(data); });
+  g_task_run_in_thread(task, loadDocument);
+  g_object_unref(task);
+  m_reloadKeepsPosition = keepPosition;
+  m_surface.requestLayout();
+}
+
+void Viewer::finishLoad(std::unique_ptr<LoadedDocument> loaded) {
+  const bool keepPosition = m_reloadKeepsPosition && !m_layout.pages.empty();
+  m_loading = false;
+  if (loaded->failure) {
+    const auto& failure = *loaded->failure;
+    if (failure.kind == OpenError::NeedsPassword || failure.kind == OpenError::WrongPassword) {
+      if (!keepPosition) {
+        closeDocument();
+        m_path = loaded->path;
+      }
+      askPassword(failure.kind == OpenError::WrongPassword);
+    } else if (keepPosition) {
+      showNotice(std::format("Could not reload: {}", failure.message), true);
+    } else {
+      closeDocument();
+      m_path = loaded->path;
+      m_title->setText(displayName(m_path));
+      setStatus(std::format("Could not open this document.\n{}", failure.message), true);
+      g_printerr("veilleuse: %s: %s\n", m_path.c_str(), failure.message.c_str());
+    }
+    syncControls();
+    m_surface.requestLayout();
+    return;
+  }
+
+  if (keepPosition) {
+    rememberState();
+  }
+  const auto state = m_state;
+  const auto query = m_query;
+  closeDocument();
+  m_path = std::move(loaded->path);
+  m_password = std::move(loaded->password);
+  m_document = std::move(loaded->document);
+  m_layout = std::move(loaded->layout);
+  m_renderWorker = std::make_unique<PdfWorker>(opener(m_path, m_password));
+  if (keepPosition) {
+    m_state = state;
+  } else {
+    m_state = m_history.find(documentKey()).value_or(DocumentState{});
+    m_back.clear();
+    m_forward.clear();
+    m_signatureBarDismissed = false;
+    m_propertiesTab = PropertiesTab::Document;
+  }
+  m_state.page = std::clamp(m_state.page, 0, static_cast<int>(m_layout.pages.size()) - 1);
+  m_pendingRestore = m_state;
+  m_currentPage = m_state.page;
+  m_geometryDirty = true;
+
+  const auto name = displayName(m_path);
+  m_title->setText(name);
+  m_surface.setTitle(name + " — Veilleuse");
+  m_loadingGlyph->setVisible(false);
+  m_status->setVisible(false);
+  buildOutline();
+  m_outline->setScrollOffset(0.0F);
+  startSignatureCheck();
+  if (m_panel == Panel::Properties) {
+    updateProperties();
+  }
+  if (m_findBar->visible() && !query.empty()) {
+    m_query = query;
+    startSearch();
+  }
+  watchFile();
+  syncControls();
+  m_surface.requestLayout();
+}
+
+void Viewer::closeDocument() {
+  clearTextures();
+  retire(std::move(m_renderWorker));
+  retire(std::move(m_searchWorker));
+  ++*m_searchGeneration;
+  if (m_monitor) {
+    g_file_monitor_cancel(m_monitor);
+    g_clear_object(&m_monitor);
+  }
+  m_reloadTimer.stop();
+  m_document.reset();
+  m_layout = {};
+  m_geometry.clear();
+  m_docWidth = m_docHeight = 0.0F;
+  m_scrollX = m_scrollY = 0.0F;
+  m_matches.clear();
+  m_match.reset();
+  m_links.clear();
+  m_selection.reset();
+  m_selectionRects.clear();
+  m_pressPoint.reset();
+  m_thumbY.clear();
+  m_thumbScroll = 0.0F;
+  m_thumbFollowPage = -1;
+  m_currentPage = 0;
+  m_password.clear();
+  m_signatures.clear();
+  m_checkingSignatures = false;
+  syncSignatureBar();
+}
+
+void Viewer::askPassword(bool retry) {
+  m_loadingGlyph->setVisible(false);
+  m_title->setText(displayName(m_path));
+  m_dialogMessage->setText(retry ? std::string("The password is incorrect. Try again.")
+                                 : std::format("“{}” is protected. Enter its password to open it.",
+                                               displayName(m_path)));
+  m_passwordInput->setValue("");
+  m_dialogShade->setVisible(true);
+  setMenu(false);
+  m_input.setFocus(m_passwordInput->inputArea());
+  m_surface.requestLayout();
+}
+
+void Viewer::watchFile() {
+  auto* file = g_file_new_for_path(m_path.c_str());
+  m_monitor = g_file_monitor_file(file, G_FILE_MONITOR_WATCH_MOVES, nullptr, nullptr);
+  g_object_unref(file);
+  if (!m_monitor) {
+    return;
+  }
+  g_signal_connect(m_monitor, "changed", G_CALLBACK(+[](GFileMonitor*, GFile*, GFile*, GFileMonitorEvent event,
+                                                         gpointer data) {
+    auto& viewer = *static_cast<Viewer*>(data);
+    switch (event) {
+    case G_FILE_MONITOR_EVENT_CHANGES_DONE_HINT:
+    case G_FILE_MONITOR_EVENT_CREATED:
+    case G_FILE_MONITOR_EVENT_RENAMED:
+    case G_FILE_MONITOR_EVENT_MOVED_IN:
+      viewer.m_reloadTimer.start(reloadDelay, [&viewer] {
+        std::error_code error;
+        if (fs::is_regular_file(viewer.m_path, error)) {
+          viewer.reload();
+        }
+      });
+      break;
+    default: break;
+    }
+  }), this);
+}
+
+void Viewer::reload() {
+  if (!m_path.empty() && !m_loading) {
+    openDocument(m_path, m_password, true);
+  }
+}
+
+void Viewer::rememberState() {
+  if (m_layout.pages.empty() || m_geometry.empty() || m_path.empty()) {
+    return;
+  }
+  const int page = std::clamp(m_currentPage, 0, static_cast<int>(m_geometry.size()) - 1);
+  const auto& g = m_geometry[static_cast<std::size_t>(page)];
+  m_state.page = page;
+  m_state.offset = g.height > 0.0F
+      ? std::clamp(static_cast<double>((m_scrollY - g.y + restoreMargin) / g.height), 0.0, 1.0) : 0.0;
+  if (m_state.zoom == ZoomMode::Free) {
+    m_state.scale = m_scale;
+  }
+  m_history.remember(documentKey(), m_state);
+}
+
+void Viewer::saveHistory() {
+  m_historyTimer.stop();
+  rememberState();
+  m_history.setPreferences(m_preferences);
+  struct Save {
+    fs::path file;
+    std::string content;
+  };
+  auto* task = g_task_new(nullptr, nullptr, nullptr, nullptr);
+  g_task_set_task_data(task, new Save{m_history.file(), m_history.serialize()},
+                       +[](gpointer data) { delete static_cast<Save*>(data); });
+  g_task_run_in_thread(task, +[](GTask* task, gpointer, gpointer data, GCancellable*) {
+    const auto& save = *static_cast<Save*>(data);
+    GError* error = nullptr;
+    g_mkdir_with_parents(save.file.parent_path().c_str(), 0700);
+    if (!g_file_set_contents_full(save.file.c_str(), save.content.data(), static_cast<gssize>(save.content.size()),
+                                  G_FILE_SET_CONTENTS_CONSISTENT, 0600, &error)) {
+      g_printerr("veilleuse: could not save %s: %s\n", save.file.c_str(), error->message);
+      g_clear_error(&error);
+    }
+    g_task_return_boolean(task, true);
+  });
+  g_object_unref(task);
+}
+
+bool Viewer::ensurePortal() {
+  if (!m_portal) {
+    GError* error = nullptr;
+    m_portal = xdp_portal_initable_new(&error);
+    if (!m_portal) {
+      showNotice(error ? error->message : "The desktop portal is unavailable.", true);
+      g_clear_error(&error);
+    }
+  }
+  return m_portal != nullptr;
+}
+
+void Viewer::chooseFile() {
+  if (m_portalCancel || !ensurePortal()) {
+    return;
+  }
+  m_portalCancel = g_cancellable_new();
+  GVariantBuilder filters;
+  GVariantBuilder rules;
+  g_variant_builder_init(&filters, G_VARIANT_TYPE("a(sa(us))"));
+  g_variant_builder_init(&rules, G_VARIANT_TYPE("a(us)"));
+  g_variant_builder_add(&rules, "(us)", 1, "application/pdf");
+  g_variant_builder_add(&filters, "(s@a(us))", "PDF documents", g_variant_builder_end(&rules));
+  auto* filterList = g_variant_ref_sink(g_variant_builder_end(&filters));
+  xdp_portal_open_file(m_portal, nullptr, "Open Document", filterList, nullptr, nullptr, XDP_OPEN_FILE_FLAG_NONE,
+                       m_portalCancel, +[](GObject* source, GAsyncResult* result, gpointer data) {
+    const std::unique_ptr<Callback> callback(static_cast<Callback*>(data));
+    GError* error = nullptr;
+    const std::unique_ptr<GVariant, decltype(&g_variant_unref)> selection(
+        xdp_portal_open_file_finish(XDP_PORTAL(source), result, &error), g_variant_unref);
+    if (callback->lifetime.expired()) {
+      g_clear_error(&error);
+      return;
+    }
+    auto& viewer = *callback->viewer;
+    g_clear_object(&viewer.m_portalCancel);
+    if (!selection) {
+      if (error && !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+        viewer.showNotice(error->message, true);
+      }
+      g_clear_error(&error);
+      return;
+    }
+    const char** uris = nullptr;
+    if (g_variant_lookup(selection.get(), "uris", "^a&s", &uris) && uris && uris[0]) {
+      const std::unique_ptr<char, decltype(&g_free)> path(g_filename_from_uri(uris[0], nullptr, nullptr), g_free);
+      if (path) {
+        viewer.openDocument(path.get());
+      } else {
+        viewer.showNotice("Choose a file on this computer.", true);
+      }
+    }
+    g_free(static_cast<gpointer>(uris));
+  }, new Callback{this, m_lifetime});
+  g_variant_unref(filterList);
+}
+
+void Viewer::openWith() {
+  if (m_portalCancel || m_path.empty() || !ensurePortal()) {
+    return;
+  }
+  m_portalCancel = g_cancellable_new();
+  auto* file = g_file_new_for_path(m_path.c_str());
+  const std::unique_ptr<char, decltype(&g_free)> uri(g_file_get_uri(file), g_free);
+  g_object_unref(file);
+  xdp_portal_open_uri(m_portal, nullptr, uri.get(), XDP_OPEN_URI_FLAG_ASK, m_portalCancel,
+                      +[](GObject* source, GAsyncResult* result, gpointer data) {
+    const std::unique_ptr<Callback> callback(static_cast<Callback*>(data));
+    GError* error = nullptr;
+    xdp_portal_open_uri_finish(XDP_PORTAL(source), result, &error);
+    if (!callback->lifetime.expired()) {
+      auto& viewer = *callback->viewer;
+      g_clear_object(&viewer.m_portalCancel);
+      if (error && !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+        viewer.showNotice(error->message, true);
+      }
+    }
+    g_clear_error(&error);
+  }, new Callback{this, m_lifetime});
+}
+
+void Viewer::openFolder() {
+  if (m_path.empty()) {
+    return;
+  }
+  auto* folder = g_file_new_for_path(m_path.parent_path().c_str());
+  const std::unique_ptr<char, decltype(&g_free)> uri(g_file_get_uri(folder), g_free);
+  g_object_unref(folder);
+  openUri(uri.get(), true);
+}
+
+void Viewer::openUri(const std::string& uri, bool trusted) {
+  const std::unique_ptr<char, decltype(&g_free)> scheme(g_uri_parse_scheme(uri.c_str()), g_free);
+  const std::string_view kind = scheme ? scheme.get() : "";
+  // Links inside a document may only reach the web or mail; local files open through the app's own actions.
+  if (!trusted && kind != "http" && kind != "https" && kind != "mailto" && kind != "ftp") {
+    showNotice(std::format("This link type is not supported: {}", uri), true);
+    return;
+  }
+  g_app_info_launch_default_for_uri_async(uri.c_str(), nullptr, nullptr,
+                                          +[](GObject*, GAsyncResult* result, gpointer data) {
+    const std::unique_ptr<Callback> callback(static_cast<Callback*>(data));
+    GError* error = nullptr;
+    if (!g_app_info_launch_default_for_uri_finish(result, &error) && !callback->lifetime.expired()) {
+      callback->viewer->showNotice(std::format("Could not open link: {}", error->message), true);
+    }
+    g_clear_error(&error);
+  }, new Callback{this, m_lifetime});
+}
+
+} // namespace veilleuse

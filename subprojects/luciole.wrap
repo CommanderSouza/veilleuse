@@ -1,0 +1,6 @@
+[wrap-file]
+directory = luciole-cd3f9cb052ef557dac1079c60404b80b75c585c6
+source_url = https://codeload.github.com/noctalia-dev/luciole/tar.gz/cd3f9cb052ef557dac1079c60404b80b75c585c6
+source_filename = luciole-cd3f9cb052ef557dac1079c60404b80b75c585c6.tar.gz
+source_hash = 1f992c595b732d386320aac1e944ab0d9ca837416ecf2c2e1e6bf1f0b7f18a0e
+patch_directory = luciole
