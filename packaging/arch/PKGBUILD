@@ -1,6 +1,6 @@
 pkgname=veilleuse
 pkgver=0.2.0
-pkgrel=1
+pkgrel=2
 pkgdesc='A native Wayland PDF viewer with Noctalia UI'
 arch=('x86_64')
 license=('MIT')
