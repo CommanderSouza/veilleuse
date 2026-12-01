@@ -99,3 +99,11 @@ makepkg -D packaging/arch
 
 The recipe takes Veilleuse's source from this local archive and verifies the
 downloaded Luciole toolkit against its pinned checksum.
+
+## Copies
+
+- **Save a Copy…** (Ctrl+Shift+S) writes the open PDF, byte for byte, wherever you choose.
+- **Save Unlocked Copy…** writes a copy without its password and restrictions (printing,
+  copying), using [qpdf](https://qpdf.sourceforge.io/) (`sudo pacman -S qpdf`). A PDF that
+  needs a password to open must be opened with it first; restrictions alone need nothing. The
+  unlocked copy opens right away.

@@ -178,6 +178,12 @@ void Viewer::key(const KeyboardEvent& event) {
       case XKB_KEY_q: m_surface.close(); return;
       case XKB_KEY_f: setFindBar(true); return;
       case XKB_KEY_r: reload(); return;
+      case XKB_KEY_s:
+        if (shift) {
+          saveCopy(false);
+          return;
+        }
+        break;
       case XKB_KEY_i: setNight(!m_preferences.night); return;
       case XKB_KEY_l:
       case XKB_KEY_g:

@@ -1,6 +1,6 @@
 pkgname=veilleuse
-pkgver=0.1.0
-pkgrel=3
+pkgver=0.2.0
+pkgrel=1
 pkgdesc='A native Wayland PDF viewer with Noctalia UI'
 arch=('x86_64')
 license=('MIT')
@@ -9,6 +9,7 @@ depends=(
   'libgcc' 'libglvnd' 'libportal' 'libstdc++' 'libxkbcommon' 'pango' 'poppler-glib'
   'shared-mime-info' 'wayland' 'xdg-desktop-portal'
 )
+optdepends=('qpdf: save unlocked copies of protected PDFs')
 makedepends=('meson' 'ninja' 'nlohmann-json' 'pkgconf' 'stb' 'tomlplusplus' 'wayland-protocols')
 checkdepends=('desktop-file-utils')
 

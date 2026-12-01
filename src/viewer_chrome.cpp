@@ -341,6 +341,7 @@ void Viewer::buildPanels() {
                      {"Find / next / previous", "Ctrl+F / F3 / Shift+F3"},
                      {"Copy / select all", "Ctrl+C / Ctrl+A"},
                      {"Reload", "Ctrl+R"},
+                     {"Save a copy", "Ctrl+Shift+S"},
                      {"Properties", "Alt+Enter"},
                      {"Close window", "Ctrl+W"}});
 }
@@ -501,6 +502,10 @@ void Viewer::setMenu(bool open) {
          .glyph = "folder"},
         {.id = static_cast<int>(MenuAction::Reload), .label = "Reload", .enabled = !m_path.empty(),
          .glyph = "refresh", .shortcut = "Ctrl+R"},
+        {.id = static_cast<int>(MenuAction::SaveCopy), .label = "Save a Copy…", .enabled = !m_path.empty(),
+         .glyph = "device-floppy", .shortcut = "Ctrl+Shift+S"},
+        {.id = static_cast<int>(MenuAction::Unlock), .label = "Save Unlocked Copy…", .enabled = loaded,
+         .glyph = "lock-open"},
         {.label = "", .separator = true},
         {.id = static_cast<int>(MenuAction::Dual), .label = "Dual Pages", .enabled = loaded, .checkmark = true,
          .toggleState = m_state.dual ? 1 : 0, .shortcut = "D"},
@@ -530,6 +535,8 @@ void Viewer::runMenuAction(MenuAction action) {
   case MenuAction::OpenWith: openWith(); break;
   case MenuAction::Folder: openFolder(); break;
   case MenuAction::Reload: reload(); break;
+  case MenuAction::SaveCopy: saveCopy(false); break;
+  case MenuAction::Unlock: saveCopy(true); break;
   case MenuAction::Dual: setDual(!m_state.dual); break;
   case MenuAction::Night: setNight(!m_preferences.night); break;
   case MenuAction::RotateLeft: rotate(-1); break;

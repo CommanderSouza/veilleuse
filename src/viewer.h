@@ -61,7 +61,7 @@ private:
   enum class Panel : std::uint8_t { None, Properties, Shortcuts };
   enum class PropertiesTab : std::uint8_t { Document, Signatures };
   enum class MenuAction : std::uint8_t {
-    Open, OpenWith, Folder, Reload, Dual, Night, RotateLeft, RotateRight, Properties, Shortcuts
+    Open, OpenWith, Folder, Reload, SaveCopy, Unlock, Dual, Night, RotateLeft, RotateRight, Properties, Shortcuts
   };
 
   // Document space: logical pixels at the current zoom, before scrolling.
@@ -217,6 +217,9 @@ private:
   bool ensurePortal();
   void chooseFile();
   void openWith();
+  // Both ask where to save. Unlock writes a copy without password or restrictions, with qpdf.
+  void saveCopy(bool unlock);
+  void writeCopy(const std::string& target, bool unlock);
   void openFolder();
   void openUri(const std::string& uri, bool trusted = false);
   std::string documentKey() const;

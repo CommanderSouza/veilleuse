@@ -410,3 +410,131 @@ void Viewer::openUri(const std::string& uri, bool trusted) {
 }
 
 } // namespace veilleuse
+
+namespace veilleuse {
+
+void Viewer::saveCopy(bool unlock) {
+  if (m_path.empty() || m_portalCancel) {
+    return;
+  }
+  if (unlock && !g_find_program_in_path("qpdf")) {
+    showNotice("Unlocking needs qpdf. Install it with: sudo pacman -S qpdf", true);
+    return;
+  }
+  if (!ensurePortal()) {
+    return;
+  }
+  // Suggest a name beside the original: "Bill (copy).pdf" or "Bill (unlocked).pdf".
+  const fs::path source(m_path);
+  const auto name = std::format("{} ({}){}", source.stem().string(), unlock ? "unlocked" : "copy",
+                                source.extension().string());
+  struct Request {
+    Viewer* viewer;
+    std::weak_ptr<int> lifetime;
+    bool unlock;
+  };
+  m_portalCancel = g_cancellable_new();
+  xdp_portal_save_file(
+      m_portal, nullptr, unlock ? "Save Unlocked Copy" : "Save a Copy", name.c_str(), source.parent_path().c_str(),
+      nullptr, nullptr, nullptr, nullptr, XDP_SAVE_FILE_FLAG_NONE, m_portalCancel,
+      +[](GObject* portal, GAsyncResult* result, gpointer data) {
+        const std::unique_ptr<Request> request(static_cast<Request*>(data));
+        GError* error = nullptr;
+        const std::unique_ptr<GVariant, decltype(&g_variant_unref)> response(
+            xdp_portal_save_file_finish(XDP_PORTAL(portal), result, &error), g_variant_unref);
+        if (request->lifetime.expired()) {
+          g_clear_error(&error);
+          return;
+        }
+        auto& viewer = *request->viewer;
+        g_clear_object(&viewer.m_portalCancel);
+        if (!response) {
+          if (error && !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+            viewer.showNotice(error->message, true);
+          }
+          g_clear_error(&error);
+          return;
+        }
+        const char** uris = nullptr;
+        if (g_variant_lookup(response.get(), "uris", "^a&s", &uris) && uris && uris[0]) {
+          const std::unique_ptr<char, decltype(&g_free)> path(g_filename_from_uri(uris[0], nullptr, nullptr), g_free);
+          if (path) {
+            viewer.writeCopy(path.get(), request->unlock);
+          } else {
+            viewer.showNotice("Choose a place on this computer.", true);
+          }
+        }
+        g_free(static_cast<gpointer>(uris));
+      },
+      new Request{this, m_lifetime, unlock});
+}
+
+void Viewer::writeCopy(const std::string& target, bool unlock) {
+  if (target == m_path) {
+    showNotice("Choose a different name: the open document cannot be replaced by its own copy.", true);
+    return;
+  }
+  if (!unlock) {
+    // A byte-for-byte copy, signatures and all.
+    GFile* from = g_file_new_for_path(m_path.c_str());
+    GFile* to = g_file_new_for_path(target.c_str());
+    GError* error = nullptr;
+    if (g_file_copy(from, to, G_FILE_COPY_OVERWRITE, nullptr, nullptr, nullptr, &error)) {
+      showNotice(std::format("Saved a copy as “{}”.", fs::path(target).filename().string()));
+    } else {
+      showNotice(std::format("The copy could not be saved: {}", error ? error->message : "unknown error"), true);
+      g_clear_error(&error);
+    }
+    g_object_unref(from);
+    g_object_unref(to);
+    return;
+  }
+  // qpdf rewrites the file without encryption; the password goes through a pipe, not the
+  // command line. Exit status 3 means it worked with warnings.
+  GError* error = nullptr;
+  const char* argv[] = {"qpdf", "--decrypt", "--password-file=-", m_path.c_str(), target.c_str(), nullptr};
+  GSubprocess* process = g_subprocess_newv(argv, static_cast<GSubprocessFlags>(G_SUBPROCESS_FLAGS_STDIN_PIPE
+                                                                               | G_SUBPROCESS_FLAGS_STDERR_PIPE
+                                                                               | G_SUBPROCESS_FLAGS_STDOUT_SILENCE),
+                                           &error);
+  if (!process) {
+    showNotice(std::format("qpdf could not start: {}", error ? error->message : "unknown error"), true);
+    g_clear_error(&error);
+    return;
+  }
+  struct Job {
+    Viewer* viewer;
+    std::weak_ptr<int> lifetime;
+    std::string target;
+  };
+  const auto password = m_password + "\n";
+  g_subprocess_communicate_utf8_async(
+      process, password.c_str(), nullptr,
+      +[](GObject* source, GAsyncResult* result, gpointer data) {
+        const std::unique_ptr<Job> job(static_cast<Job*>(data));
+        auto* process = G_SUBPROCESS(source);
+        gchar* errors = nullptr;
+        GError* error = nullptr;
+        const bool done = g_subprocess_communicate_utf8_finish(process, result, nullptr, &errors, &error);
+        const int status = done && g_subprocess_get_if_exited(process) ? g_subprocess_get_exit_status(process) : -1;
+        if (!job->lifetime.expired()) {
+          auto& viewer = *job->viewer;
+          if (status == 0 || status == 3) {
+            viewer.showNotice(std::format("Saved an unlocked copy as “{}”.", fs::path(job->target).filename().string()));
+            viewer.openDocument(job->target);
+          } else {
+            std::string reason = errors && *errors ? errors : (error ? error->message : "qpdf failed");
+            if (reason.find("invalid password") != std::string::npos) {
+              reason = "The password is needed to unlock this PDF; open it with its password first.";
+            }
+            viewer.showNotice(std::format("The PDF could not be unlocked: {}", reason), true);
+          }
+        }
+        g_free(errors);
+        g_clear_error(&error);
+        g_object_unref(process);
+      },
+      new Job{this, m_lifetime, target});
+}
+
+} // namespace veilleuse

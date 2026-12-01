@@ -1,5 +1,5 @@
 project('veilleuse', 'c', 'cpp',
-  version: '0.1.0',
+  version: '0.2.0',
   meson_version: '>=1.3',
   default_options: ['cpp_std=c++23', 'warning_level=2', 'buildtype=release'],
 )
