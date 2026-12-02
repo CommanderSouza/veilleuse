@@ -4,6 +4,8 @@ Veilleuse is a small, independent native Wayland PDF viewer for the Noctalia
 desktop. Its name is French for a night light. The icon pairs an indigo page and
 lavender lines with a warm gold crescent, alongside Lucarne, Lueur and Luciole.
 
+![Veilleuse](docs/screenshot.png)
+
 Veilleuse uses the pinned C++23 Noctalia UI toolkit from Luciole for rendering and
 controls, and poppler-glib (the PDF engine behind GNOME Papers) for documents.
 It uses Wayland, EGL/OpenGL ES and GLib/GIO directly, without GTK or Qt.
