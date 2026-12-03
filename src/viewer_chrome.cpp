@@ -1,5 +1,6 @@
 #include "viewer.h"
 
+#include "core/input/key_modifiers.h"
 #include "manual_layout.h"
 
 #include "core/input/key_modifiers.h"
@@ -248,22 +249,66 @@ void Viewer::buildSidebar() {
                                      m_historyTimer.start(std::chrono::seconds(1), [this] { saveHistory(); });
                                      m_surface.requestLayout();
                                    }}));
+  sidebar->addChild(ui::row({.out = &m_organizerActions, .align = FlexAlign::Center, .gap = Style::spaceXs},
+      iconButton("file-export", "Extract selected pages", [this] { chooseOrganizedOutput("extract"); }),
+      iconButton("rotate-clockwise-2", "Rotate selected pages", [this] { chooseOrganizedOutput("rotate"); }),
+      iconButton("trash", "Delete selected pages", [this] { chooseOrganizedOutput("delete"); }),
+      iconButton("file-plus", "Insert PDF pages", [this] { chooseInsert(); }),
+      iconButton("cut", "Split at selected pages", [this] { chooseOrganizedOutput("split"); }),
+      iconButton("device-floppy", "Save page order", [this] { chooseOrganizedOutput("reorder"); })));
   auto thumbs = std::make_unique<Node>();
   m_thumbLayer = thumbs.get();
   thumbs->setClipChildren(true);
   thumbs->addChild(ui::inputArea({
       .out = &m_thumbArea, .acceptedButtons = InputArea::buttonMask(BTN_LEFT),
       .cursorShape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER,
+      .onMotion = [this](const InputArea::PointerData& event) {
+        if (m_dragPage >= 0 && std::abs(event.localY - m_dragY) > Style::dragStartThreshold)
+          m_draggingPages = true;
+      },
       .onPress = [this](const InputArea::PointerData& event) {
-        if (!event.pressed || m_thumbY.empty()) {
+        if (m_thumbY.empty()) {
+          return;
+        }
+        if (!event.pressed) {
+          if (m_draggingPages && m_dragPage >= 0) {
+            const float y = event.localY + m_thumbScroll;
+            const int slot = std::clamp(static_cast<int>(std::ranges::upper_bound(m_thumbY, y) - m_thumbY.begin()),
+                                        0, static_cast<int>(m_pageOrder.size()));
+            std::vector<int> moving;
+            for (int page : m_pageOrder) if (m_selectedPages.contains(page)) moving.push_back(page);
+            const int removedBefore = static_cast<int>(std::ranges::count_if(
+                m_pageOrder.begin(), m_pageOrder.begin() + slot,
+                [this](int page) { return m_selectedPages.contains(page); }));
+            std::erase_if(m_pageOrder, [this](int page) { return m_selectedPages.contains(page); });
+            const int before = std::clamp(slot - removedBefore, 0, static_cast<int>(m_pageOrder.size()));
+            m_pageOrder.insert(m_pageOrder.begin() + before, moving.begin(), moving.end());
+            m_surface.requestLayout();
+          }
+          m_dragPage = -1;
+          m_draggingPages = false;
           return;
         }
         const float y = event.localY + m_thumbScroll;
         const auto it = std::ranges::upper_bound(m_thumbY, y);
-        const int page = static_cast<int>(it - m_thumbY.begin()) - 1;
-        if (page >= 0) {
+        const int index = static_cast<int>(it - m_thumbY.begin()) - 1;
+        if (index >= 0 && index < static_cast<int>(m_pageOrder.size())) {
+          const int page = m_pageOrder[static_cast<std::size_t>(index)];
+          if (m_keyModifiers & KeyMod::Shift && m_selectionAnchor >= 0) {
+            const auto anchor = std::ranges::find(m_pageOrder, m_selectionAnchor) - m_pageOrder.begin();
+            for (int i = std::min(index, static_cast<int>(anchor)); i <= std::max(index, static_cast<int>(anchor)); ++i)
+              m_selectedPages.insert(m_pageOrder[static_cast<std::size_t>(i)]);
+          } else if (m_keyModifiers & KeyMod::Ctrl) {
+            if (!m_selectedPages.erase(page)) m_selectedPages.insert(page);
+          } else if (!m_selectedPages.contains(page)) {
+            m_selectedPages = {page};
+          }
+          m_selectionAnchor = page;
+          m_dragPage = page;
+          m_dragY = event.localY;
           m_thumbFollowPage = page;
           goToPage(page, std::nullopt, true);
+          m_surface.requestLayout();
         }
       },
       .onAxisHandler = [this](const InputArea::PointerData& event) {

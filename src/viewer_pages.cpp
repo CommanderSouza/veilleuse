@@ -366,7 +366,7 @@ void Viewer::scheduleRenders(int first, int last) {
     const float bottom = m_thumbScroll + m_thumbLayer->height();
     for (int page = std::max(0, static_cast<int>(std::ranges::upper_bound(m_thumbY, m_thumbScroll) - m_thumbY.begin()) - 1);
          page < static_cast<int>(m_thumbY.size()) && m_thumbY[static_cast<std::size_t>(page)] < bottom; ++page) {
-      wantThumb(page);
+      wantThumb(m_pageOrder[static_cast<std::size_t>(page)]);
     }
   }
   const bool fresh = std::ranges::any_of(tiles, [this](const TileKey& key) { return !m_requestedTiles.contains(key); })
@@ -560,29 +560,35 @@ void Viewer::layoutThumbnails(float width, float height) {
   const auto tabs = m_sidebarTabs->measure(renderer, {.maxWidth = width - 2 * pad});
   m_sidebarTabs->arrange(renderer, {pad, pad, width - 2 * pad, tabs.height});
   const float top = tabs.height + 2 * pad;
-  const float listHeight = std::max(1.0F, height - top);
+  const auto actions = m_organizerActions->measure(renderer, {.maxWidth = width - 2 * pad});
+  m_organizerActions->setVisible(!m_preferences.outline && !m_pageOrder.empty());
+  if (m_organizerActions->visible())
+    m_organizerActions->arrange(renderer, {pad, top, width - 2 * pad, actions.height});
+  const float listTop = top + (m_organizerActions->visible() ? actions.height + pad : 0.0F);
+  const float listHeight = std::max(1.0F, height - listTop);
   m_sidebarTabs->setSelectedIndex(m_preferences.outline ? 1 : 0);
   m_outline->setVisible(m_preferences.outline);
   m_thumbLayer->setVisible(!m_preferences.outline);
   if (m_preferences.outline) {
-    m_outline->arrange(renderer, {0, top, width, listHeight});
+    m_outline->arrange(renderer, {0, listTop, width, listHeight});
     return;
   }
-  m_thumbLayer->arrange(renderer, {0, top, width, listHeight});
+  m_thumbLayer->arrange(renderer, {0, listTop, width, listHeight});
   m_thumbArea->arrange(renderer, {0, 0, width, listHeight});
 
   const int count = static_cast<int>(m_layout.pages.size());
   m_thumbY.resize(static_cast<std::size_t>(count));
   float y = Style::spaceXs;
   for (int page = 0; page < count; ++page) {
-    const auto size = displaySize(page);
+    const auto size = displaySize(m_pageOrder[static_cast<std::size_t>(page)]);
     m_thumbY[static_cast<std::size_t>(page)] = y;
     y += static_cast<float>(size.height / size.width) * thumbWidth + thumbLabelHeight + thumbSpacing;
   }
   m_thumbHeight = y;
   if (m_thumbFollowPage != m_currentPage && count > 0) {
     m_thumbFollowPage = m_currentPage;
-    scrollThumbnailsTo(m_currentPage);
+    const auto it = std::ranges::find(m_pageOrder, m_currentPage);
+    if (it != m_pageOrder.end()) scrollThumbnailsTo(static_cast<int>(it - m_pageOrder.begin()));
   }
   m_thumbScroll = std::clamp(m_thumbScroll, 0.0F, std::max(0.0F, m_thumbHeight - listHeight));
 
@@ -611,15 +617,17 @@ void Viewer::layoutThumbnails(float width, float height) {
     if (!shown) {
       continue;
     }
-    const auto size = displaySize(page);
+    const int sourcePage = m_pageOrder[static_cast<std::size_t>(page)];
+    const auto size = displaySize(sourcePage);
     const float imageHeight = static_cast<float>(size.height / size.width) * thumbWidth;
     const float itemY = m_thumbY[static_cast<std::size_t>(page)] - m_thumbScroll;
-    const bool selected = page == m_currentPage || (m_state.dual && page == m_currentPage + 1);
-    view.frame->setFill(m_preferences.night ? nightPaperColor : paperColor);
-    view.frame->setBorder(colorSpecFromRole(selected ? ColorRole::Primary : ColorRole::OutlineVariant),
-                          selected ? 2.0F : 1.0F);
+    const bool selected = m_selectedPages.contains(sourcePage);
+    view.frame->setFill(selected ? colorSpecFromRole(ColorRole::SecondaryContainer)
+                                 : colorSpecFromRole(ColorRole::SurfaceContainer));
+    view.frame->setBorder(colorSpecFromRole(selected ? ColorRole::OnSecondaryContainer : ColorRole::OutlineVariant),
+                          selected ? 3.0F : 1.0F);
     view.frame->arrange(renderer, {x, itemY, thumbWidth, imageHeight});
-    const auto thumb = m_thumbs.find(page);
+    const auto thumb = m_thumbs.find(sourcePage);
     view.image->setVisible(thumb != m_thumbs.end());
     if (thumb != m_thumbs.end()) {
       if (view.image->textureId() != thumb->second.id) {
@@ -627,10 +635,10 @@ void Viewer::layoutThumbnails(float width, float height) {
       }
       view.image->arrange(renderer, {0, 0, thumbWidth, imageHeight});
     }
-    const auto& label = m_layout.labels[static_cast<std::size_t>(page)];
-    view.label->setText(label.empty() || label == std::to_string(page + 1) ? std::to_string(page + 1)
-                                                                            : std::format("{} ({})", label, page + 1));
-    view.label->setColor(colorSpecFromRole(selected ? ColorRole::Primary : ColorRole::OnSurfaceVariant));
+    const auto& label = m_layout.labels[static_cast<std::size_t>(sourcePage)];
+    view.label->setText(label.empty() || label == std::to_string(sourcePage + 1) ? std::to_string(sourcePage + 1)
+                                                                            : std::format("{} ({})", label, sourcePage + 1));
+    view.label->setColor(colorSpecFromRole(selected ? ColorRole::OnSecondaryContainer : ColorRole::OnSurfaceVariant));
     view.label->setMaxWidth(width - 2 * pad);
     view.label->measure(renderer);
     view.label->arrange(renderer, {pad, itemY + imageHeight + 2.0F, width - 2 * pad, view.label->height()});

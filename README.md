@@ -7,7 +7,7 @@ lavender lines with a warm gold crescent, alongside Lucarne, Lueur and Luciole.
 ![Veilleuse](docs/screenshot.png)
 
 Veilleuse uses the pinned C++23 Noctalia UI toolkit from Luciole for rendering and
-controls, and poppler-glib (the PDF engine behind GNOME Papers) for documents.
+controls, poppler-glib for viewing and libqpdf for page organization.
 It uses Wayland, EGL/OpenGL ES and GLib/GIO directly, without GTK or Qt.
 The Wayland and desktop-entry ID is `local.veilleuse.Viewer`.
 
@@ -36,6 +36,38 @@ the current page; type a number and press Enter to jump there.
 The sidebar (F9) shows page **Thumbnails** or the document **Outline**. Links inside
 the document jump to their page, and Alt+← returns to where you were. Web and mail
 links open in your default applications; links to other local files are ignored.
+
+## Organize pages
+
+In Thumbnails, click a page to select it; Ctrl+click toggles pages and Shift+click
+selects a range. Drag selected thumbnails to change their order. The buttons below
+the sidebar tabs extract, rotate clockwise, delete, insert another PDF after the
+selection (or at the end), split at selected pages, and save the rearranged order.
+Each action asks for a new output name. A split uses the chosen name as a prefix
+and writes `-part-1.pdf`, `-part-2.pdf`, and so on. The opened source is never
+overwritten; the result opens in Veilleuse after saving. Rotation here changes
+the saved pages, unlike the reading-only Ctrl+←/→ rotation.
+
+The same operations work without Wayland:
+
+```sh
+veilleuse pdf extract in.pdf --pages 2-5,9 -o extracted.pdf
+veilleuse pdf delete in.pdf --pages 2,4 -o remaining.pdf
+veilleuse pdf rotate in.pdf --pages 2-5 --angle 90 -o turned.pdf
+veilleuse pdf reorder in.pdf --pages 3,1-2,4 -o reordered.pdf
+veilleuse pdf merge a.pdf b.pdf --at 2 -o combined.pdf
+veilleuse pdf split in.pdf --pages 2,5
+```
+
+Page numbers are one-based. `--at 2` inserts after page 2; split boundaries
+end each part and write beside the input using its name. For encrypted CLI
+inputs, use `--password-file -` and send the password on standard input, never
+as a command-line argument. The window reuses the password entered when the
+open PDF was unlocked. An encrypted *inserted* PDF needs to be unlocked first.
+Existing output files are refused. qpdf retains the base PDF's bookmarks where
+their destination pages survive; imported PDFs' bookmarks are not merged.
+Rewriting a digitally signed document invalidates its signature, and Veilleuse
+warns when it detects signature fields.
 
 Drag across text to select it and press Ctrl+C to copy. **Find** (Ctrl+F) searches
 the whole document in the background, starting at the current page, and highlights
@@ -94,7 +126,7 @@ for **Open With**. It does not change your default PDF viewer.
 From the project root, create the local source archive and run `makepkg`:
 
 ```sh
-tar -czf packaging/arch/veilleuse-0.1.0.tar.gz --transform='s,^,veilleuse-0.1.0/,' \
+tar -czf packaging/arch/veilleuse-0.3.0.tar.gz --transform='s,^,veilleuse-0.3.0/,' \
   meson.build src assets subprojects/luciole.wrap subprojects/packagefiles tests LICENSE README.md
 makepkg -D packaging/arch
 ```
@@ -106,6 +138,6 @@ downloaded Luciole toolkit against its pinned checksum.
 
 - **Save a Copy…** (Ctrl+Shift+S) writes the open PDF, byte for byte, wherever you choose.
 - **Save Unlocked Copy…** writes a copy without its password and restrictions (printing,
-  copying), using [qpdf](https://qpdf.sourceforge.io/) (`sudo pacman -S qpdf`). A PDF that
+  copying), using [qpdf](https://qpdf.sourceforge.io/). A PDF that
   needs a password to open must be opened with it first; restrictions alone need nothing. The
   unlocked copy opens right away.

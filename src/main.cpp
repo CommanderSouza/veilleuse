@@ -1,6 +1,7 @@
 #include "app/main_loop.h"
 #include "app/palette_watcher.h"
 #include "clipboard.h"
+#include "pdf_cli.h"
 #include "core/application_identity.h"
 #include "core/files/resource_paths.h"
 #include "core/input/key_symbols.h"
@@ -41,6 +42,9 @@ int main(int argc, char* argv[]) {
   if (argc == 2 && first == "--version") {
     std::println("Veilleuse {}", VEILLEUSE_VERSION);
     return EXIT_SUCCESS;
+  }
+  if (first == "pdf") {
+    return runPdfCli(argc, argv);
   }
   const bool endOfOptions = first == "--";
   const int firstPath = endOfOptions ? 2 : 1;

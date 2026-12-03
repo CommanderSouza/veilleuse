@@ -1,5 +1,5 @@
 project('veilleuse', 'c', 'cpp',
-  version: '0.2.0',
+  version: '0.3.0',
   meson_version: '>=1.3',
   default_options: ['cpp_std=c++23', 'warning_level=2', 'buildtype=release'],
 )
@@ -21,20 +21,25 @@ poppler = dependency('poppler-glib', version: '>=24.02')
 gio = dependency('gio-2.0')
 json = dependency('nlohmann_json')
 threads = dependency('threads')
+qpdf = dependency('libqpdf')
+# libqpdf's pkg-config file advertises -std=c++20, which must not override this
+# C++23 project (std::expected and std::print are used throughout).
+qpdf_link = meson.get_compiler('cpp').find_library('qpdf', required: true)
 
 pdf_lib = static_library('veilleuse-pdf',
-  ['src/pdf_document.cpp', 'src/pdf_worker.cpp', 'src/history.cpp'],
-  dependencies: [poppler, gio, json, threads],
+  ['src/pdf_document.cpp', 'src/pdf_worker.cpp', 'src/history.cpp', 'src/pdf_organizer.cpp'],
+  dependencies: [poppler, gio, json, threads, qpdf_link],
 )
 pdf_dep = declare_dependency(
   link_with: pdf_lib,
   include_directories: include_directories('src'),
-  dependencies: [poppler, gio, json, threads],
+  dependencies: [poppler, gio, json, threads, qpdf_link],
 )
 
 executable('veilleuse',
   [
     'src/main.cpp',
+    'src/pdf_cli.cpp',
     'src/clipboard.cpp',
     'src/viewer.cpp',
     'src/viewer_chrome.cpp',
@@ -67,6 +72,11 @@ test('pdf open, render, find, links and selection', executable('pdf-document-tes
 test('history round-trip and limits', executable('history-test',
   'tests/history.cpp',
   dependencies: [pdf_dep],
+))
+test('PDF organiser CLI operations', executable('pdf-cli-test',
+  ['tests/pdf_cli.cpp', 'src/pdf_cli.cpp'],
+  include_directories: include_directories('src'),
+  dependencies: [pdf_dep, cairo],
 ))
 
 # Signature checks need NSS's certutil and poppler's pdfsig to build a signed fixture.

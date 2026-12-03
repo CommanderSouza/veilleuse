@@ -17,6 +17,175 @@ namespace fs = std::filesystem;
 
 namespace veilleuse {
 
+PdfPlan Viewer::pagePlan(std::string action) const {
+  PdfPlan plan;
+  plan.sources.push_back({m_path, m_password});
+  if (action == "insert") plan.sources.push_back({m_insertSource, {}});
+  const int insertionAfter = m_selectedPages.empty() ? -1 : *std::ranges::find_if(
+      m_pageOrder.rbegin(), m_pageOrder.rend(), [this](int page) { return m_selectedPages.contains(page); });
+  for (int page : m_pageOrder) {
+    const bool chosen = m_selectedPages.contains(page);
+    if (action == "extract" && !chosen) continue;
+    if (action == "delete" && chosen) continue;
+    plan.pages.push_back({0, page + 1, action == "rotate" && chosen ? 90 : 0});
+    if (action == "insert" && chosen && page == insertionAfter) {
+      for (int n = 1, total = pdfPageCount(plan.sources.back()); n <= total; ++n) plan.pages.push_back({1, n});
+    }
+  }
+  if (action == "insert" && m_selectedPages.empty()) {
+    for (int n = 1, total = pdfPageCount(plan.sources.back()); n <= total; ++n) plan.pages.push_back({1, n});
+  }
+  return plan;
+}
+
+void Viewer::chooseOrganizedOutput(std::string action) {
+  if (m_path.empty() || m_portalCancel || !ensurePortal()) return;
+  if ((action == "extract" || action == "delete" || action == "rotate" || action == "split")
+      && m_selectedPages.empty()) {
+    showNotice("Select pages in the thumbnails first (Ctrl+click or Shift+click).", true);
+    return;
+  }
+  if (action == "delete" && m_selectedPages.size() == m_pageOrder.size()) {
+    showNotice("A PDF must keep at least one page.", true);
+    return;
+  }
+  if (m_layout.signatureCount > 0) {
+    showNotice("Warning: saving edited pages invalidates digital signatures.", true);
+  }
+  const auto name = std::format("{} ({}).pdf", m_path.stem().string(), action);
+  struct Request {
+    Viewer* viewer;
+    std::weak_ptr<int> lifetime;
+    std::string action;
+  };
+  m_portalCancel = g_cancellable_new();
+  xdp_portal_save_file(m_portal, nullptr, "Save Organized PDF", name.c_str(), m_path.parent_path().c_str(),
+      nullptr, nullptr, nullptr, nullptr, XDP_SAVE_FILE_FLAG_NONE, m_portalCancel,
+      +[](GObject* portal, GAsyncResult* result, gpointer data) {
+        const std::unique_ptr<Request> request(static_cast<Request*>(data));
+        GError* error = nullptr;
+        const std::unique_ptr<GVariant, decltype(&g_variant_unref)> response(
+            xdp_portal_save_file_finish(XDP_PORTAL(portal), result, &error), g_variant_unref);
+        if (request->lifetime.expired()) { g_clear_error(&error); return; }
+        auto& viewer = *request->viewer;
+        g_clear_object(&viewer.m_portalCancel);
+        if (response) {
+          const char** uris = nullptr;
+          if (g_variant_lookup(response.get(), "uris", "^a&s", &uris) && uris && uris[0]) {
+            const std::unique_ptr<char, decltype(&g_free)> path(g_filename_from_uri(uris[0], nullptr, nullptr), g_free);
+            if (path) viewer.organize(request->action, path.get());
+            else viewer.showNotice("Choose a local output file.", true);
+          }
+          g_free(static_cast<gpointer>(uris));
+        } else if (error && !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+          viewer.showNotice(error->message, true);
+        }
+        g_clear_error(&error);
+      }, new Request{this, m_lifetime, std::move(action)});
+}
+
+void Viewer::chooseInsert() {
+  if (m_path.empty() || m_portalCancel || !ensurePortal()) return;
+  m_portalCancel = g_cancellable_new();
+  xdp_portal_open_file(m_portal, nullptr, "Insert PDF", nullptr, nullptr, nullptr, XDP_OPEN_FILE_FLAG_NONE,
+      m_portalCancel, +[](GObject* portal, GAsyncResult* result, gpointer data) {
+        const std::unique_ptr<Callback> callback(static_cast<Callback*>(data));
+        GError* error = nullptr;
+        const std::unique_ptr<GVariant, decltype(&g_variant_unref)> response(
+            xdp_portal_open_file_finish(XDP_PORTAL(portal), result, &error), g_variant_unref);
+        if (!callback->lifetime.expired()) {
+          auto& viewer = *callback->viewer;
+          g_clear_object(&viewer.m_portalCancel);
+          const char** uris = nullptr;
+          if (response && g_variant_lookup(response.get(), "uris", "^a&s", &uris) && uris && uris[0]) {
+            const std::unique_ptr<char, decltype(&g_free)> path(g_filename_from_uri(uris[0], nullptr, nullptr), g_free);
+            if (path) {
+              viewer.m_insertSource = path.get();
+              viewer.chooseOrganizedOutput("insert");
+            }
+          } else if (error && !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+            viewer.showNotice(error->message, true);
+          }
+          g_free(static_cast<gpointer>(uris));
+        }
+        g_clear_error(&error);
+      }, new Callback{this, m_lifetime});
+}
+
+void Viewer::organize(std::string action, fs::path target) {
+  PdfPlan plan;
+  try {
+    plan = pagePlan(action);
+  } catch (const std::exception& error) {
+    showNotice(error.what(), true);
+    return;
+  }
+  struct Job {
+    PdfPlan plan;
+    fs::path target;
+    std::string action;
+    std::vector<int> boundaries;
+    bool signedInput = false;
+    std::string error;
+  };
+  std::vector<int> boundaries;
+  if (action == "split") {
+    for (int page : m_pageOrder) if (m_selectedPages.contains(page)) boundaries.push_back(page);
+  }
+  if (action == "split") {
+    int parts = 1;
+    for (int boundary : boundaries) if (boundary != m_pageOrder.back()) ++parts;
+    for (int part = 1; part <= parts; ++part) {
+      const auto path = target.parent_path() / std::format("{}-part-{}.pdf", target.stem().string(), part);
+      if (fs::exists(path) || path == m_path) {
+        showNotice("A split output already exists; choose another name.", true);
+        return;
+      }
+    }
+  }
+  auto* task = g_task_new(nullptr, nullptr, +[](GObject*, GAsyncResult* result, gpointer data) {
+    const std::unique_ptr<Callback> callback(static_cast<Callback*>(data));
+    if (callback->lifetime.expired()) return;
+    auto& viewer = *callback->viewer;
+    const auto& job = *static_cast<Job*>(g_task_get_task_data(G_TASK(result)));
+    if (!job.error.empty()) viewer.showNotice(job.error, true);
+    else {
+      viewer.showNotice(job.signedInput ? "Saved. Warning: digital signatures are invalidated."
+                                        : "Saved organized PDF.");
+      viewer.openDocument(job.target);
+    }
+  }, new Callback{this, m_lifetime});
+  g_task_set_task_data(task, new Job{std::move(plan), std::move(target), std::move(action), std::move(boundaries)},
+                       +[](gpointer data) { delete static_cast<Job*>(data); });
+  g_task_run_in_thread(task, +[](GTask* task, gpointer, gpointer data, GCancellable*) {
+    auto& job = *static_cast<Job*>(data);
+    try {
+      if (job.action == "split") {
+        // The last selected page closes a part; the remaining pages form the last part.
+        auto original = job.plan.pages;
+        int start = 0;
+        int part = 1;
+        for (int end : job.boundaries) {
+          const auto it = std::ranges::find_if(original.begin() + start, original.end(),
+              [end](const PdfPage& page) { return page.number == end + 1; });
+          if (it == original.end() || it + 1 == original.end()) continue;
+          const int stop = static_cast<int>(it - original.begin()) + 1;
+          job.plan.pages.assign(original.begin() + start, original.begin() + stop);
+          auto path = job.target.parent_path() / std::format("{}-part-{}.pdf", job.target.stem().string(), part++);
+          job.signedInput |= writePdf(job.plan, path);
+          start = stop;
+        }
+        job.plan.pages.assign(original.begin() + start, original.end());
+        auto path = job.target.parent_path() / std::format("{}-part-{}.pdf", job.target.stem().string(), part);
+        job.signedInput |= writePdf(job.plan, path);
+        job.target = path;
+      } else job.signedInput = writePdf(job.plan, job.target);
+    } catch (const std::exception& error) { job.error = error.what(); }
+    g_task_return_boolean(task, true);
+  });
+  g_object_unref(task);
+}
+
 struct LoadedDocument {
   fs::path path;
   std::string password;
@@ -147,6 +316,8 @@ void Viewer::finishLoad(std::unique_ptr<LoadedDocument> loaded) {
   m_password = std::move(loaded->password);
   m_document = std::move(loaded->document);
   m_layout = std::move(loaded->layout);
+  m_pageOrder.clear();
+  for (int page = 0; page < static_cast<int>(m_layout.pages.size()); ++page) m_pageOrder.push_back(page);
   m_renderWorker = std::make_unique<PdfWorker>(opener(m_path, m_password));
   if (keepPosition) {
     m_state = state;
@@ -204,6 +375,10 @@ void Viewer::closeDocument() {
   m_selectionRects.clear();
   m_pressPoint.reset();
   m_thumbY.clear();
+  m_pageOrder.clear();
+  m_selectedPages.clear();
+  m_selectionAnchor = -1;
+  m_dragPage = -1;
   m_thumbScroll = 0.0F;
   m_thumbFollowPage = -1;
   m_currentPage = 0;

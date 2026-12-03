@@ -3,6 +3,7 @@
 #include "core/timer_manager.h"
 #include "history.h"
 #include "pdf_document.h"
+#include "pdf_organizer.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/texture_handle.h"
 #include "render/scene/input_dispatcher.h"
@@ -220,6 +221,10 @@ private:
   // Both ask where to save. Unlock writes a copy without password or restrictions, with qpdf.
   void saveCopy(bool unlock);
   void writeCopy(const std::string& target, bool unlock);
+  void chooseOrganizedOutput(std::string action);
+  void chooseInsert();
+  void organize(std::string action, std::filesystem::path target);
+  PdfPlan pagePlan(std::string action) const;
   void openFolder();
   void openUri(const std::string& uri, bool trusted = false);
   std::string documentKey() const;
@@ -305,6 +310,15 @@ private:
   float m_thumbHeight = 0.0F;
   float m_thumbScroll = 0.0F;
   int m_thumbFollowPage = -1;
+  std::vector<int> m_pageOrder;
+  std::set<int> m_selectedPages;
+  int m_selectionAnchor = -1;
+  int m_dragPage = -1;
+  float m_dragY = 0.0F;
+  bool m_draggingPages = false;
+  std::uint32_t m_keyModifiers = 0;
+  std::filesystem::path m_insertSource;
+  Flex* m_organizerActions = nullptr;
 
   // Chrome
   Box* m_header = nullptr;

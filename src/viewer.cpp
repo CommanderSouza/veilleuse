@@ -139,6 +139,7 @@ void Viewer::pointer(const PointerEvent& event) {
 }
 
 void Viewer::key(const KeyboardEvent& event) {
+  m_keyModifiers = event.modifiers;
   if (!event.pressed) {
     return;
   }

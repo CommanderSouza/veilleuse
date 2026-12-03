@@ -1,4 +1,5 @@
 #include "pdf_document.h"
+#include "pdf_organizer.h"
 
 #include <cairo-pdf.h>
 #include <cairo.h>
@@ -97,6 +98,8 @@ int main(int argc, char** argv) {
     require(signature.details->issuerName == "Veilleuse Tester", "issuer");
     require(signature.details->expires > signature.details->issued, "validity period");
     require(!signature.field.empty(), "field name");
+    require(writePdf({{{signedPdf, ""}}, {{0, 1}}}, root / "rewritten.pdf"),
+            "organizer warns that rewriting a signed document invalidates its signature");
 
     // Change one byte of the signed range: the binary comment after the PDF header.
     std::ifstream input(signedPdf, std::ios::binary);

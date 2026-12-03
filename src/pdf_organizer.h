@@ -1,0 +1,31 @@
+#pragma once
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace veilleuse {
+
+// Page numbers in the public API are one-based. A plan can mix pages from several PDFs.
+struct PdfSource {
+  std::filesystem::path path;
+  std::string password;
+};
+
+struct PdfPage {
+  std::size_t source = 0;
+  int number = 1;
+  int rotation = 0; // clockwise degrees relative to the source
+};
+
+struct PdfPlan {
+  std::vector<PdfSource> sources;
+  std::vector<PdfPage> pages;
+};
+
+std::vector<int> parsePages(const std::string& specification, int count);
+int pdfPageCount(const PdfSource& source);
+// Returns true if any input contains a signature; rewriting invalidates it.
+bool writePdf(const PdfPlan& plan, const std::filesystem::path& output);
+
+} // namespace veilleuse
