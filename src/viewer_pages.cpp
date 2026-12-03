@@ -557,15 +557,29 @@ void Viewer::clearTextures() {
 void Viewer::layoutThumbnails(float width, float height) {
   auto& renderer = m_surface.renderTarget().renderer();
   const float pad = Style::spaceSm;
-  const auto tabs = m_sidebarTabs->measure(renderer, {.maxWidth = width - 2 * pad});
-  m_sidebarTabs->arrange(renderer, {pad, pad, width - 2 * pad, tabs.height});
-  const float top = tabs.height + 2 * pad;
-  const float actionsWidth = width - 2 * pad;
-  const auto actions = m_organizerActions->measure(renderer, {.minWidth = actionsWidth, .maxWidth = actionsWidth});
+  const float contentWidth = width - 2 * pad;
+  const auto occupiedHeight = [](const Node& control) {
+    float bottom = control.height();
+    for (const auto& child : control.children()) {
+      if (child->visible() && child->participatesInLayout())
+        bottom = std::max(bottom, child->y() + child->height());
+    }
+    return bottom;
+  };
+  const auto fitSection = [&](Flex& section, float y) {
+    const auto measured = section.measure(renderer, {.minWidth = contentWidth, .maxWidth = contentWidth});
+    section.arrange(renderer, {pad, y, contentWidth, measured.height});
+    // A wrapped row can extend below its measured box; keep its hit area and the list below every child.
+    const float occupied = occupiedHeight(section);
+    if (occupied > section.height()) section.arrange(renderer, {pad, y, contentWidth, occupied});
+    return occupied;
+  };
+  const float top = pad + fitSection(*m_sidebarTabs, pad) + pad;
   m_organizerActions->setVisible(!m_preferences.outline && !m_pageOrder.empty());
-  if (m_organizerActions->visible())
-    m_organizerActions->arrange(renderer, {pad, top, actionsWidth, actions.height});
-  const float listTop = top + (m_organizerActions->visible() ? actions.height + pad : 0.0F);
+  float listTop = top;
+  if (m_organizerActions->visible()) {
+    listTop += fitSection(*m_organizerActions, top) + pad;
+  }
   const float listHeight = std::max(1.0F, height - listTop);
   m_sidebarTabs->setSelectedIndex(m_preferences.outline ? 1 : 0);
   m_outline->setVisible(m_preferences.outline);
