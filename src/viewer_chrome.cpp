@@ -249,13 +249,14 @@ void Viewer::buildSidebar() {
                                      m_historyTimer.start(std::chrono::seconds(1), [this] { saveHistory(); });
                                      m_surface.requestLayout();
                                    }}));
-  sidebar->addChild(ui::row({.out = &m_organizerActions, .align = FlexAlign::Center, .gap = Style::spaceXs},
-      iconButton("file-export", "Extract selected pages", [this] { chooseOrganizedOutput("extract"); }),
-      iconButton("rotate-clockwise-2", "Rotate selected pages", [this] { chooseOrganizedOutput("rotate"); }),
-      iconButton("trash", "Delete selected pages", [this] { chooseOrganizedOutput("delete"); }),
-      iconButton("file-plus", "Insert PDF pages", [this] { chooseInsert(); }),
-      iconButton("cut", "Split at selected pages", [this] { chooseOrganizedOutput("split"); }),
-      iconButton("device-floppy", "Save page order", [this] { chooseOrganizedOutput("reorder"); })));
+  sidebar->addChild(ui::row({.out = &m_organizerActions, .align = FlexAlign::Center,
+                             .justify = FlexJustify::Center, .wrap = true, .gap = Style::spaceXs},
+       iconButton("file-plus", "Insert PDF pages", [this] { chooseInsert(); }),
+       iconButton("rotate-clockwise-2", "Rotate selected pages", [this] { chooseOrganizedOutput("rotate"); }),
+       iconButton("trash", "Delete selected pages", [this] { chooseOrganizedOutput("delete"); }),
+       iconButton("file-export", "Extract selected pages", [this] { chooseOrganizedOutput("extract"); }),
+       iconButton("cut", "Split at selected pages", [this] { chooseOrganizedOutput("split"); }),
+       iconButton("device-floppy", "Save page order", [this] { chooseOrganizedOutput("reorder"); })));
   auto thumbs = std::make_unique<Node>();
   m_thumbLayer = thumbs.get();
   thumbs->setClipChildren(true);
@@ -552,10 +553,10 @@ void Viewer::setMenu(bool open) {
         {.id = static_cast<int>(MenuAction::Unlock), .label = "Save Unlocked Copy…", .enabled = loaded,
          .glyph = "lock-open"},
         {.label = "", .separator = true},
-        {.id = static_cast<int>(MenuAction::Dual), .label = "Dual Pages", .enabled = loaded, .checkmark = true,
-         .toggleState = m_state.dual ? 1 : 0, .glyph = "columns-2", .shortcut = "D"},
-        {.id = static_cast<int>(MenuAction::Night), .label = "Night Mode", .checkmark = true,
-         .toggleState = m_preferences.night ? 1 : 0, .glyph = "moon", .shortcut = "Ctrl+I"},
+         {.id = static_cast<int>(MenuAction::Dual), .label = "Dual Pages", .enabled = loaded,
+          .glyph = m_state.dual ? "columns-2" : "columns-1", .shortcut = "D"},
+         {.id = static_cast<int>(MenuAction::Night), .label = "Night Mode",
+          .glyph = m_preferences.night ? "moon" : "moon-off", .shortcut = "Ctrl+I"},
         {.id = static_cast<int>(MenuAction::RotateLeft), .label = "Rotate Left", .enabled = loaded,
          .glyph = "rotate-2", .shortcut = "Ctrl+←"},
         {.id = static_cast<int>(MenuAction::RotateRight), .label = "Rotate Right", .enabled = loaded,

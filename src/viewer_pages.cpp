@@ -560,10 +560,11 @@ void Viewer::layoutThumbnails(float width, float height) {
   const auto tabs = m_sidebarTabs->measure(renderer, {.maxWidth = width - 2 * pad});
   m_sidebarTabs->arrange(renderer, {pad, pad, width - 2 * pad, tabs.height});
   const float top = tabs.height + 2 * pad;
-  const auto actions = m_organizerActions->measure(renderer, {.maxWidth = width - 2 * pad});
+  const float actionsWidth = width - 2 * pad;
+  const auto actions = m_organizerActions->measure(renderer, {.minWidth = actionsWidth, .maxWidth = actionsWidth});
   m_organizerActions->setVisible(!m_preferences.outline && !m_pageOrder.empty());
   if (m_organizerActions->visible())
-    m_organizerActions->arrange(renderer, {pad, top, width - 2 * pad, actions.height});
+    m_organizerActions->arrange(renderer, {pad, top, actionsWidth, actions.height});
   const float listTop = top + (m_organizerActions->visible() ? actions.height + pad : 0.0F);
   const float listHeight = std::max(1.0F, height - listTop);
   m_sidebarTabs->setSelectedIndex(m_preferences.outline ? 1 : 0);
