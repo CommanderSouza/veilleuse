@@ -141,3 +141,13 @@ downloaded Luciole toolkit against its pinned checksum.
   copying), using [qpdf](https://qpdf.sourceforge.io/). A PDF that
   needs a password to open must be opened with it first; restrictions alone need nothing. The
   unlocked copy opens right away.
+
+## Credits
+
+Thanks to these open source projects:
+
+- [Luciole](https://github.com/noctalia-dev/luciole) (MIT): the Noctalia UI toolkit Veilleuse is built on, pinned in `subprojects/`.
+- [Papers](https://gitlab.gnome.org/GNOME/Papers) (GPL-2.0-or-later): GNOME's document viewer, the model for Veilleuse's layout and features.
+- [Poppler](https://poppler.freedesktop.org) (GPL-2.0-or-later): renders the pages and verifies signatures.
+- [qpdf](https://github.com/qpdf/qpdf) (Apache-2.0): organizes pages, saves copies and unlocks files.
+- [Noctalia](https://github.com/noctalia-dev/noctalia) (MIT): the desktop shell whose palette and look Veilleuse follows.
