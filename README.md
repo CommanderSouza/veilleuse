@@ -142,6 +142,10 @@ downloaded Luciole toolkit against its pinned checksum.
   needs a password to open must be opened with it first; restrictions alone need nothing. The
   unlocked copy opens right away.
 
+## License
+
+Veilleuse is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3 or (at your option) any later version. See [LICENSE](LICENSE). Code from other projects keeps its original license; see Credits.
+
 ## Credits
 
 Thanks to these open source projects:

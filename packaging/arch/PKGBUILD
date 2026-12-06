@@ -3,7 +3,7 @@ pkgver=0.3.0
 pkgrel=3
 pkgdesc='A native Wayland PDF viewer with Noctalia UI'
 arch=('x86_64')
-license=('MIT')
+license=('GPL-3.0-or-later' 'MIT')
 depends=(
   'cairo' 'fontconfig' 'freetype2' 'glib2' 'glibc' 'harfbuzz' 'hicolor-icon-theme'
   'libgcc' 'libglvnd' 'libportal' 'libstdc++' 'libxkbcommon' 'pango' 'poppler-glib'
