@@ -1,6 +1,6 @@
 pkgname=veilleuse
 pkgver=0.3.0
-pkgrel=3
+pkgrel=4
 pkgdesc='A native Wayland PDF viewer with Noctalia UI'
 arch=('x86_64')
 license=('GPL-3.0-or-later' 'MIT')
@@ -24,7 +24,8 @@ sha256sums=('SKIP' '1f992c595b732d386320aac1e944ab0d9ca837416ecf2c2e1e6bf1f0b7f1
 build() {
   export CFLAGS="$CFLAGS -march=x86-64 -mtune=generic"
   export CXXFLAGS="$CXXFLAGS -march=x86-64 -mtune=generic"
-  MESON_PACKAGE_CACHE_DIR="$srcdir" arch-meson "${pkgname}-${pkgver}" build --wrap-mode=nodownload
+  MESON_PACKAGE_CACHE_DIR="$srcdir" meson setup build "${pkgname}-${pkgver}" \
+    --prefix=/usr --libexecdir=lib --sbindir=bin --buildtype=plain --auto-features=enabled --wrap-mode=nodownload -Db_pie=true
   meson compile -C build
 }
 

@@ -116,6 +116,8 @@ Templates**. Veilleuse reads `$XDG_CONFIG_HOME/luciole/colors.toml`
 (`~/.config/luciole/colors.toml` by default) and updates automatically. Without
 that file it uses Luciole's built-in dark palette.
 
+Corners follow Noctalia's shell corner-radius setting live, including square corners at zero.
+
 ## Arch and CachyOS package
 
 The native `veilleuse` package installs the launcher, icon and the PDF MIME type

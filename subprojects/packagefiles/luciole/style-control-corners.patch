@@ -1,0 +1,103 @@
+--- a/lib/ui/controls/slider.cpp
++++ b/lib/ui/controls/slider.cpp
+@@ -158,6 +158,7 @@
+   m_inputArea->setCursorShape(WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER);
+
+   applyVisualState();
++  m_cornerConn = Style::cornerRadiusChanged().connect([this] { applyVisualState(); });
+ }
+
+ void Slider::setRange(double minValue, double maxValue) {
+@@ -315,13 +316,14 @@
+     thumbBorder = resolved(ColorRole::Hover);
+   }
+
+-  auto trackStyle = solidStyle(trackColor, m_trackHeight * 0.5F);
++  const float trackRadius = Style::scaledRadius(m_trackHeight * 0.5F);
++  auto trackStyle = solidStyle(trackColor, trackRadius);
+   m_track->setStyle(trackStyle);
+
+-  auto fillStyle = solidStyle(fillColor, m_trackHeight * 0.5F);
++  auto fillStyle = solidStyle(fillColor, trackRadius);
+   m_fill->setStyle(fillStyle);
+
+-  auto thumbStyle = solidStyle(thumbColor, m_thumbSizePx * 0.5F);
++  auto thumbStyle = solidStyle(thumbColor, Style::scaledRadius(m_thumbSizePx * 0.5F));
+   thumbStyle.border = thumbBorder;
+   thumbStyle.borderWidth = focused ? Style::focusRingWidth : Style::borderWidth;
+   m_thumb->setStyle(thumbStyle);
+--- a/lib/ui/controls/slider.h
++++ b/lib/ui/controls/slider.h
+@@ -43,6 +43,7 @@
+   RectNode* m_fill = nullptr;
+   RectNode* m_thumb = nullptr;
+   InputArea* m_inputArea = nullptr;
++  Signal<>::ScopedConnection m_cornerConn;
+
+   std::function<void(double)> m_onValueChanged;
+   std::function<void()> m_onDragEnd;
+--- a/lib/ui/controls/toggle.cpp
++++ b/lib/ui/controls/toggle.cpp
+@@ -49,6 +49,7 @@
+   applySize();
+   applyState();
+   m_paletteConn = paletteChanged().connect([this] { applyAnimatedState(m_animationProgress); });
++  m_cornerConn = Style::cornerRadiusChanged().connect([this] { applyAnimatedState(m_animationProgress); });
+ }
+
+ void Toggle::setChecked(bool checked) {
+@@ -168,7 +169,7 @@
+   }
+
+   m_thumb->setFrameSize(m_thumbSize, m_thumbSize);
+-  setRadius((m_thumbSize + (m_inset * 2.0F)) * 0.5F);
++  setStyleRadius((m_thumbSize + (m_inset * 2.0F)) * 0.5F);
+ }
+
+ void Toggle::applyState() { applyAnimatedState(m_checked ? 1.0F : 0.0F); }
+@@ -196,7 +197,7 @@
+
+   auto thumbStyle = m_thumb->style();
+   thumbStyle.fillMode = FillMode::Solid;
+-  thumbStyle.radius = m_thumbSize * 0.5F;
++  thumbStyle.radius = Style::scaledRadius(m_thumbSize * 0.5F);
+   thumbStyle.softness = 1.0F;
+   thumbStyle.borderWidth = 0.0F;
+   thumbStyle.fill = thumbColor;
+--- a/lib/ui/controls/toggle.h
++++ b/lib/ui/controls/toggle.h
+@@ -53,4 +53,5 @@
+   float m_scale = 1.0F;
+   float m_animationProgress = 0.0F;
+   Signal<>::ScopedConnection m_paletteConn;
++  Signal<>::ScopedConnection m_cornerConn;
+ };
+--- a/lib/ui/controls/scrollbar.cpp
++++ b/lib/ui/controls/scrollbar.cpp
+@@ -40,6 +40,7 @@
+
+ Scrollbar::Scrollbar() {
+   m_paletteConn = paletteChanged().connect([this] { applyPalette(); });
++  m_cornerConn = Style::cornerRadiusChanged().connect([this] { applyPalette(); });
+
+   auto track = std::make_unique<RectNode>();
+   m_track = static_cast<RectNode*>(addChild(std::move(track)));
+@@ -236,7 +237,7 @@
+ }
+
+ void Scrollbar::applyPalette() {
+-  const float radius = thickness() * 0.5F;
++  const float radius = Style::scaledRadius(thickness() * 0.5F);
+   if (m_track != nullptr) {
+     m_track->setStyle(makeSolid(resolveColorSpec(scrollbarTrackColor()), radius));
+   }
+--- a/lib/ui/controls/scrollbar.h
++++ b/lib/ui/controls/scrollbar.h
+@@ -57,6 +57,7 @@
+   InputArea* m_thumbArea = nullptr;
+
+   Signal<>::ScopedConnection m_paletteConn;
++  Signal<>::ScopedConnection m_cornerConn;
+   std::function<void(float)> m_onScrollChanged;
+
+   float m_contentScale = 1.0F;

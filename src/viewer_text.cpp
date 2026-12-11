@@ -184,7 +184,7 @@ void Viewer::layoutMarks(int first, int last) {
   const auto mark = [&](int page, const PageRect& rect, const ColorSpec& color) {
     if (m_marksUsed == m_marks.size()) {
       Box* box = nullptr;
-      m_markLayer->addChild(ui::box({.out = &box, .radius = 2.0F}));
+      m_markLayer->addChild(ui::box({.out = &box, .styleRadius = 2.0F}));
       m_marks.push_back(box);
     }
     auto* box = m_marks[m_marksUsed++];

@@ -1,4 +1,5 @@
 #include "app/main_loop.h"
+#include "noctalia_corners.h"
 #include "app/palette_watcher.h"
 #include "clipboard.h"
 #include "pdf_cli.h"
@@ -83,6 +84,7 @@ int main(int argc, char* argv[]) {
     });
 
     GlibPollSource glib;
+    noctalia::CornerWatcher corners;
     setPalette(luciole::defaultPalette(luciole::ColorScheme::Dark));
     luciole::PaletteWatcher palette(luciole::ColorScheme::Auto);
 
