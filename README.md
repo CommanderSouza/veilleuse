@@ -128,7 +128,7 @@ for **Open With**. It does not change your default PDF viewer.
 From the project root, create the local source archive and run `makepkg`:
 
 ```sh
-tar -czf packaging/arch/veilleuse-0.3.0.tar.gz --transform='s,^,veilleuse-0.3.0/,' \
+tar -czf packaging/arch/veilleuse-0.3.1.tar.gz --transform='s,^,veilleuse-0.3.1/,' \
   meson.build src assets subprojects/luciole.wrap subprojects/packagefiles tests LICENSE README.md
 makepkg -D packaging/arch
 ```
