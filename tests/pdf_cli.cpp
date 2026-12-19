@@ -4,6 +4,8 @@
 
 #include <cairo-pdf.h>
 #include <cairo.h>
+#include <qpdf/QPDF.hh>
+#include <qpdf/QPDFWriter.hh>
 #include <filesystem>
 #include <format>
 #include <glib.h>
@@ -44,6 +46,14 @@ void fixture(const fs::path& path, int count) {
   }
   cairo_destroy(cr);
   cairo_surface_destroy(surface);
+}
+
+void encrypt(const fs::path& input, const fs::path& output, const char* user) {
+  QPDF pdf;
+  pdf.processFile(input.c_str());
+  QPDFWriter writer(pdf, output.c_str());
+  writer.setR6EncryptionParameters(user, "owner", false, false, false, false, false, false, qpdf_r3p_none, true);
+  writer.write();
 }
 
 void verify(const fs::path& path, std::vector<int> numbers) {
@@ -95,6 +105,34 @@ int main() {
     check(cli({"veilleuse", "pdf", "rotate", input, "--pages", "1", "--angle", "ninety",
                "-o", folder / "bad-angle.pdf"}) != 0, "a non-numeric angle is rejected");
     check(cli({"veilleuse", "pdf", "extract", input, "--pages", "1", "-o", input}) != 0, "no overwrite input");
+
+    // Unlocking: a password-protected file needs its password, restrictions alone need nothing.
+    const auto locked = folder / "locked.pdf";
+    const auto restricted = folder / "restricted.pdf";
+    encrypt(input, locked, "secret");
+    encrypt(input, restricted, "");
+    bool refused = false;
+    try {
+      writeUnlocked({locked, ""}, folder / "unlocked.pdf");
+    } catch (const std::exception&) {
+      refused = true;
+    }
+    check(refused && !fs::exists(folder / "unlocked.pdf"), "a wrong password writes nothing");
+    check(writeUnlocked({locked, "secret"}, folder / "unlocked.pdf"), "locked file reports encryption");
+    verify(folder / "unlocked.pdf", {1, 2, 3, 4});
+    check(writeUnlocked({restricted, ""}, folder / "unrestricted.pdf"), "restrictions are removed");
+    QPDF check1;
+    check1.processFile((folder / "unrestricted.pdf").c_str());
+    check(!check1.isEncrypted(), "unlocked copy has no encryption");
+    check(!writeUnlocked({input, ""}, folder / "plain-copy.pdf"), "a plain file reports no encryption");
+    check(writeUnlocked({locked, "secret"}, folder / "unlocked.pdf"), "an existing copy may be replaced");
+    refused = false;
+    try {
+      writeUnlocked({locked, "secret"}, locked);
+    } catch (const std::exception&) {
+      refused = true;
+    }
+    check(refused, "the source is never replaced");
     check(cli({"veilleuse", "pdf", "extract", input, "--pages", "1", "-o", folder / "extract.pdf"}) != 0,
           "no overwrite existing output");
     check(cli({"veilleuse", "pdf", "extract", input, "--pages", "0", "-o", folder / "bad.pdf"}) != 0,

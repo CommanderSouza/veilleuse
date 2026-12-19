@@ -28,4 +28,8 @@ int pdfPageCount(const PdfSource& source);
 // Returns true if any input contains a signature; rewriting invalidates it.
 bool writePdf(const PdfPlan& plan, const std::filesystem::path& output);
 
+// Writes a copy of source without its password and restrictions. The output may replace an
+// existing file (never the source). Returns false when the source was not encrypted at all.
+bool writeUnlocked(const PdfSource& source, const std::filesystem::path& output);
+
 } // namespace veilleuse

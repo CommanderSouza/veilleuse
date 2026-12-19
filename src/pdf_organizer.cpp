@@ -2,6 +2,7 @@
 
 #include <qpdf/QPDF.hh>
 #include <qpdf/QPDFPageDocumentHelper.hh>
+#include <qpdf/QPDFExc.hh>
 #include <qpdf/QPDFWriter.hh>
 
 #include <algorithm>
@@ -53,6 +54,35 @@ bool signedFields(QPDFObjectHandle fields) {
     }
   }
   return false;
+}
+
+// Writes the document beside target and moves it into place, so a failed write never leaves
+// a half-written PDF. Without replace, an existing target is refused even if another process
+// created it in the meantime.
+void writeAtomically(QPDF& pdf, const fs::path& target, bool replace, bool decrypt = false) {
+  auto temporary = target.string() + ".tmp-XXXXXX";
+  const int fd = mkstemp(temporary.data());
+  if (fd < 0) {
+    throw std::system_error(errno, std::generic_category(), "Could not create temporary PDF");
+  }
+  // mkstemp creates the file for its owner only; give the PDF the usual permissions instead.
+  const mode_t mask = umask(0);
+  umask(mask);
+  fchmod(fd, 0666 & ~mask);
+  close(fd);
+  struct Cleanup {
+    fs::path path;
+    ~Cleanup() { std::error_code ignored; fs::remove(path, ignored); }
+  } cleanup{temporary};
+  QPDFWriter writer(pdf, temporary.c_str());
+  if (decrypt) {
+    writer.setPreserveEncryption(false);
+  }
+  writer.write();
+  const int status = replace ? ::rename(temporary.c_str(), target.c_str()) : ::link(temporary.c_str(), target.c_str());
+  if (status != 0) {
+    throw std::system_error(errno, std::generic_category(), "Could not save PDF");
+  }
 }
 } // namespace
 
@@ -141,28 +171,31 @@ bool writePdf(const PdfPlan& plan, const fs::path& output) {
     }
   }
 
-  // Write in the destination directory; linking the completed file is atomic and refuses
-  // an existing destination even if another process created it in the meantime.
-  auto temporary = target.string() + ".tmp-XXXXXX";
-  const int fd = mkstemp(temporary.data());
-  if (fd < 0) {
-    throw std::system_error(errno, std::generic_category(), "Could not create temporary PDF");
-  }
-  // mkstemp creates the file for its owner only; give the PDF the usual permissions instead.
-  const mode_t mask = umask(0);
-  umask(mask);
-  fchmod(fd, 0666 & ~mask);
-  close(fd);
-  struct Cleanup {
-    fs::path path;
-    ~Cleanup() { std::error_code ignored; fs::remove(path, ignored); }
-  } cleanup{temporary};
-  QPDFWriter writer(result, temporary.c_str());
-  writer.write();
-  if (::link(temporary.c_str(), target.c_str()) != 0) {
-    throw std::system_error(errno, std::generic_category(), "Could not save PDF");
-  }
+  writeAtomically(result, target, false);
   return signedInput;
+}
+
+bool writeUnlocked(const PdfSource& source, const fs::path& output) {
+  if (output.empty()) {
+    throw std::runtime_error("Choose an output file.");
+  }
+  const auto target = fs::absolute(output).lexically_normal();
+  std::error_code error;
+  if (fs::absolute(source.path).lexically_normal() == target || fs::equivalent(source.path, target, error)) {
+    throw std::runtime_error("The original PDF cannot be overwritten.");
+  }
+  auto pdf = std::make_unique<QPDF>();
+  try {
+    pdf->processFile(source.path.c_str(), source.password.c_str());
+  } catch (const QPDFExc& failure) {
+    if (failure.getErrorCode() == qpdf_e_password) {
+      throw std::runtime_error("The password is needed to unlock this PDF; open it with its password first.");
+    }
+    throw;
+  }
+  const bool encrypted = pdf->isEncrypted();
+  writeAtomically(*pdf, target, true, true);
+  return encrypted;
 }
 
 } // namespace veilleuse

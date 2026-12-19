@@ -140,9 +140,9 @@ downloaded Luciole toolkit against its pinned checksum.
 
 - **Save a Copy…** (Ctrl+Shift+S) writes the open PDF, byte for byte, wherever you choose.
 - **Save Unlocked Copy…** writes a copy without its password and restrictions (printing,
-  copying), using [qpdf](https://qpdf.sourceforge.io/). A PDF that
+  copying), using the [qpdf](https://qpdf.sourceforge.io/) library. A PDF that
   needs a password to open must be opened with it first; restrictions alone need nothing. The
-  unlocked copy opens right away.
+  unlocked copy opens right away, and Veilleuse says so when the file had nothing to unlock.
 
 ## License
 

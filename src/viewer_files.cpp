@@ -587,10 +587,6 @@ void Viewer::saveCopy(bool unlock) {
   if (m_path.empty() || m_portalCancel) {
     return;
   }
-  if (unlock && !g_find_program_in_path("qpdf")) {
-    showNotice("Unlocking needs qpdf. Install it with: sudo pacman -S qpdf", true);
-    return;
-  }
   if (!ensurePortal()) {
     return;
   }
@@ -659,52 +655,42 @@ void Viewer::writeCopy(const std::string& target, bool unlock) {
     g_object_unref(to);
     return;
   }
-  // qpdf rewrites the file without encryption; the password goes through a pipe, not the
-  // command line. Exit status 3 means it worked with warnings.
-  GError* error = nullptr;
-  const char* argv[] = {"qpdf", "--decrypt", "--password-file=-", m_path.c_str(), target.c_str(), nullptr};
-  GSubprocess* process = g_subprocess_newv(argv, static_cast<GSubprocessFlags>(G_SUBPROCESS_FLAGS_STDIN_PIPE
-                                                                               | G_SUBPROCESS_FLAGS_STDERR_PIPE
-                                                                               | G_SUBPROCESS_FLAGS_STDOUT_SILENCE),
-                                           &error);
-  if (!process) {
-    showNotice(std::format("qpdf could not start: {}", error ? error->message : "unknown error"), true);
-    g_clear_error(&error);
-    return;
-  }
+  // qpdf rewrites the file without encryption, away from the UI thread.
   struct Job {
-    Viewer* viewer;
-    std::weak_ptr<int> lifetime;
-    std::string target;
+    PdfSource source;
+    fs::path target;
+    bool encrypted = false;
+    std::string error;
   };
-  const auto password = m_password + "\n";
-  g_subprocess_communicate_utf8_async(
-      process, password.c_str(), nullptr,
-      +[](GObject* source, GAsyncResult* result, gpointer data) {
-        const std::unique_ptr<Job> job(static_cast<Job*>(data));
-        auto* process = G_SUBPROCESS(source);
-        gchar* errors = nullptr;
-        GError* error = nullptr;
-        const bool done = g_subprocess_communicate_utf8_finish(process, result, nullptr, &errors, &error);
-        const int status = done && g_subprocess_get_if_exited(process) ? g_subprocess_get_exit_status(process) : -1;
-        if (!job->lifetime.expired()) {
-          auto& viewer = *job->viewer;
-          if (status == 0 || status == 3) {
-            viewer.showNotice(std::format("Saved an unlocked copy as “{}”.", fs::path(job->target).filename().string()));
-            viewer.openDocument(job->target);
-          } else {
-            std::string reason = errors && *errors ? errors : (error ? error->message : "qpdf failed");
-            if (reason.find("invalid password") != std::string::npos) {
-              reason = "The password is needed to unlock this PDF; open it with its password first.";
-            }
-            viewer.showNotice(std::format("The PDF could not be unlocked: {}", reason), true);
-          }
-        }
-        g_free(errors);
-        g_clear_error(&error);
-        g_object_unref(process);
-      },
-      new Job{this, m_lifetime, target});
+  auto* task = g_task_new(nullptr, nullptr, +[](GObject*, GAsyncResult* result, gpointer data) {
+    const std::unique_ptr<Callback> callback(static_cast<Callback*>(data));
+    if (callback->lifetime.expired()) {
+      return;
+    }
+    auto& viewer = *callback->viewer;
+    const auto& job = *static_cast<Job*>(g_task_get_task_data(G_TASK(result)));
+    if (!job.error.empty()) {
+      viewer.showNotice(std::format("The PDF could not be unlocked: {}", job.error), true);
+      return;
+    }
+    const auto name = job.target.filename().string();
+    viewer.showNotice(job.encrypted
+        ? std::format("Saved an unlocked copy as “{}”.", name)
+        : std::format("This PDF has no password or restrictions; saved a plain copy as “{}”.", name));
+    viewer.openDocument(job.target);
+  }, new Callback{this, m_lifetime});
+  g_task_set_task_data(task, new Job{.source = {m_path, m_password}, .target = target},
+                       +[](gpointer data) { delete static_cast<Job*>(data); });
+  g_task_run_in_thread(task, +[](GTask* task, gpointer, gpointer data, GCancellable*) {
+    auto& job = *static_cast<Job*>(data);
+    try {
+      job.encrypted = writeUnlocked(job.source, job.target);
+    } catch (const std::exception& error) {
+      job.error = error.what();
+    }
+    g_task_return_boolean(task, true);
+  });
+  g_object_unref(task);
 }
 
 } // namespace veilleuse
