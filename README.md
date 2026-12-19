@@ -112,8 +112,8 @@ by default), together with the sidebar and night mode preferences. The 500 most
 recent documents are kept.
 
 Pages render off the UI thread in tiles, so large pages and deep zoom stay smooth.
-Annotations and form fields are displayed but cannot be edited, and printing and
-presentation mode are not part of this first version.
+Annotations and form fields are displayed but cannot be edited. Veilleuse does not
+print or present; **Open With…** (Ctrl+Shift+O) hands the document to an application that does.
 
 ## Noctalia colors
 
@@ -134,7 +134,7 @@ for **Open With**. It does not change your default PDF viewer.
 From the project root, create the local source archive and run `makepkg`:
 
 ```sh
-tar -czf packaging/arch/veilleuse-0.3.1.tar.gz --transform='s,^,veilleuse-0.3.1/,' \
+tar -czf packaging/arch/veilleuse-0.4.0.tar.gz --transform='s,^,veilleuse-0.4.0/,' \
   meson.build src assets subprojects/luciole.wrap subprojects/packagefiles tests LICENSE README.md
 makepkg -D packaging/arch
 ```
