@@ -411,10 +411,12 @@ void Viewer::buildPanels() {
     }
     shortcuts.addChild(std::move(box));
   };
-  group("Navigation", {{"Next / previous page", "Page Down / Page Up, N / P"},
+  group("Navigation", {{"Scroll", "↑ / ↓, J / K, wheel, middle-drag"},
+                       {"Scroll by a screen", "Page Up / Page Down, Space / Shift+Space, Backspace"},
+                       {"Previous / next page", "P / N, ← / → (H / L)"},
                        {"First / last page", "Home / End"},
-                       {"Go to page", "Ctrl+L"},
-                       {"Back / forward", "Alt+← / Alt+→"}});
+                       {"Go to page", "Ctrl+L or Ctrl+G"},
+                       {"Back / forward after a link", "Alt+← / Alt+→"}});
   group("View", {{"Zoom in / out", "Ctrl++ / Ctrl+−, Ctrl+wheel"},
                  {"Actual size", "Ctrl+0"},
                  {"Fit width / fit page", "W / F"},
@@ -424,12 +426,17 @@ void Viewer::buildPanels() {
                  {"Sidebar", "F9"},
                  {"Fullscreen", "F11"}});
   group("Document", {{"Open / open with", "Ctrl+O / Ctrl+Shift+O"},
-                     {"Find / next / previous", "Ctrl+F / F3 / Shift+F3"},
+                     {"Find / next / previous", "Ctrl+F / F3 or Enter / Shift+F3 or Shift+Enter"},
                      {"Copy / select all", "Ctrl+C / Ctrl+A"},
                      {"Reload", "Ctrl+R"},
                      {"Save a copy", "Ctrl+Shift+S"},
                      {"Properties", "Alt+Enter"},
-                     {"Close window", "Ctrl+W"}});
+                     {"Main menu / shortcuts", "F10 / F1"},
+                     {"Close a panel or leave fullscreen", "Esc"},
+                     {"Close window", "Ctrl+W or Ctrl+Q"}});
+  group("Thumbnails", {{"Select a page / add or remove one", "Click / Ctrl+click"},
+                       {"Select a range", "Shift+click"},
+                       {"Move selected pages", "Drag"}});
 }
 
 void Viewer::buildMenu() {

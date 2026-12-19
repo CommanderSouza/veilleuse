@@ -31,7 +31,7 @@ On Umbriel this can be [Luciole's chooser](https://docs.noctalia.dev/luciole/use
 Pages scroll continuously. **Dual Pages** shows two pages side by side. The zoom
 controls in the lower right switch between **Fit Width**, **Fit Page** and a free
 zoom; Ctrl+wheel zooms around the pointer. The page box in the lower left shows
-the current page; type a number and press Enter to jump there.
+the current page; type a number or a page label (such as `iv`) and press Enter to jump there.
 
 The sidebar (F9) shows page **Thumbnails** or the document **Outline**. Links inside
 the document jump to their page, and Alt+← returns to where you were. Web and mail
@@ -40,7 +40,8 @@ links open in your default applications; links to other local files are ignored.
 ## Organize pages
 
 In Thumbnails, click a page to select it; Ctrl+click toggles pages and Shift+click
-selects a range. Drag selected thumbnails to change their order. The buttons below
+selects a range. Drag selected thumbnails to change their order; a line shows where they
+will land. The buttons below
 the sidebar tabs extract, rotate clockwise, delete, insert another PDF after the
 selection (or at the end), split at selected pages, and save the rearranged order.
 Each action asks for a new output name. A split uses the chosen name as a prefix
@@ -80,10 +81,11 @@ when the file changes on disk and keeps your position.
 
 | Shortcut | Action |
 | --- | --- |
-| `Page Down` / `Page Up`, `Space` / `Shift+Space` | Scroll by a screen |
-| `N` / `P`, `←` / `→` | Next / previous page |
+| `↑` / `↓`, `J` / `K`, wheel, `Middle-drag` | Scroll (`Shift+wheel` scrolls sideways) |
+| `Page Up` / `Page Down`, `Space` / `Shift+Space`, `Backspace` | Scroll by a screen |
+| `P` / `N`, `←` / `→` (`H` / `L`) | Previous / next page (`←` / `→` scroll sideways when the page is wider than the window) |
 | `Home` / `End` | First / last page |
-| `Ctrl+L` | Go to page |
+| `Ctrl+L` or `Ctrl+G` | Go to page (a number or a page label such as `iv`) |
 | `Alt+←` / `Alt+→` | Back / forward after following a link |
 | `Ctrl++` / `Ctrl+−`, `Ctrl+wheel` | Zoom in / out |
 | `Ctrl+0` | Actual size |
@@ -91,14 +93,18 @@ when the file changes on disk and keeps your position.
 | `D` | Dual pages |
 | `Ctrl+←` / `Ctrl+→` | Rotate left / right |
 | `Ctrl+I` | Night mode |
-| `Ctrl+F`, `F3` / `Shift+F3` | Find, next / previous match |
+| `Ctrl+F`, `F3` or `Enter` / `Shift+F3` or `Shift+Enter` | Find, next / previous match |
 | `Ctrl+C` / `Ctrl+A` | Copy selection / select all text |
-| `Middle-drag` | Pan |
-| `F9` / `F1` / `Alt+Enter` | Sidebar / shortcuts / properties |
+| `F9` | Sidebar |
+| `F10` / `F1` / `Alt+Enter` | Main menu / shortcuts / properties |
 | `F11` / `Esc` | Fullscreen / close the current panel or leave fullscreen |
 | `Ctrl+O` / `Ctrl+Shift+O` | Open / open with another application |
+| `Ctrl+Shift+S` | Save a copy |
 | `Ctrl+R` | Reload |
 | `Ctrl+W` or `Ctrl+Q` | Close the window |
+
+In the thumbnails, click selects a page, `Ctrl+click` adds or removes one, `Shift+click`
+selects a range, and dragging moves the selected pages.
 
 Each document remembers its page, zoom, rotation and layout in
 `$XDG_STATE_HOME/veilleuse/history.json` (`~/.local/state/veilleuse/history.json`
