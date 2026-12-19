@@ -456,19 +456,14 @@ void Viewer::saveHistory() {
   struct Save {
     fs::path file;
     std::string content;
+    std::uint64_t sequence;
   };
   auto* task = g_task_new(nullptr, nullptr, nullptr, nullptr);
-  g_task_set_task_data(task, new Save{m_history.file(), m_history.serialize()},
+  g_task_set_task_data(task, new Save{m_history.file(), m_history.serialize(), ++m_historySequence},
                        +[](gpointer data) { delete static_cast<Save*>(data); });
   g_task_run_in_thread(task, +[](GTask* task, gpointer, gpointer data, GCancellable*) {
     const auto& save = *static_cast<Save*>(data);
-    GError* error = nullptr;
-    g_mkdir_with_parents(save.file.parent_path().c_str(), 0700);
-    if (!g_file_set_contents_full(save.file.c_str(), save.content.data(), static_cast<gssize>(save.content.size()),
-                                  G_FILE_SET_CONTENTS_CONSISTENT, 0600, &error)) {
-      g_printerr("veilleuse: could not save %s: %s\n", save.file.c_str(), error->message);
-      g_clear_error(&error);
-    }
+    writeHistoryFile(save.file, save.content, save.sequence);
     g_task_return_boolean(task, true);
   });
   g_object_unref(task);

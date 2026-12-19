@@ -63,6 +63,21 @@ int main() {
     require(x && x->page == 0 && x->offset == 1.0 && x->scale == 64.0, "values are clamped");
     require(x->quarterTurns == 3 && x->zoom == ZoomMode::FitWidth, "rotation wraps, unknown zoom falls back");
 
+    write(file, R"({"preferences":{"night":"yes","sidebar":1},"documents":[)"
+                R"({"path":"/t.pdf","page":"3","offset":null,"zoom":5,"scale":"x","dual":"no","rotation":1.5e300},)"
+                R"({"path":7},{"path":"/u.pdf","page":2}]})");
+    HistoryStore typed(file);
+    typed.load();
+    require(typed.find("/t.pdf") == DocumentState{}, "values of the wrong type fall back to defaults");
+    require(typed.find("/u.pdf")->page == 2 && !typed.preferences().night, "other entries still load");
+
+    require(writeHistoryFile(file, "newer\n", 5), "sequenced save writes");
+    require(writeHistoryFile(file, "older\n", 4), "an older save is skipped quietly");
+    std::ifstream saved(file);
+    std::string line;
+    std::getline(saved, line);
+    require(line == "newer", "an older save does not replace a newer one");
+
     write(file, "not json");
     HistoryStore broken(file);
     broken.load();

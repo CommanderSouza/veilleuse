@@ -53,4 +53,8 @@ private:
 
 std::filesystem::path defaultHistoryFile();
 
+// Writes the history atomically. Saves carry an increasing sequence number; a save that
+// finishes after a newer one has been written is dropped. Sequence 0 always writes.
+bool writeHistoryFile(const std::filesystem::path& file, const std::string& content, std::uint64_t sequence);
+
 } // namespace veilleuse

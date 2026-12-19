@@ -62,14 +62,7 @@ Viewer::Viewer(WaylandConnection& connection, RenderContext& renderer, TextInput
 Viewer::~Viewer() {
   rememberState();
   m_history.setPreferences(m_preferences);
-  const auto content = m_history.serialize();
-  g_mkdir_with_parents(m_history.file().parent_path().c_str(), 0700);
-  GError* error = nullptr;
-  if (!g_file_set_contents_full(m_history.file().c_str(), content.data(), static_cast<gssize>(content.size()),
-                                G_FILE_SET_CONTENTS_CONSISTENT, 0600, &error)) {
-    g_printerr("veilleuse: could not save %s: %s\n", m_history.file().c_str(), error->message);
-    g_clear_error(&error);
-  }
+  writeHistoryFile(m_history.file(), m_history.serialize(), ++m_historySequence);
   m_lifetime.reset();
   for (auto* cancel : {m_loadCancel, m_portalCancel}) {
     if (cancel) {

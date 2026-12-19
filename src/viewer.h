@@ -239,6 +239,7 @@ private:
   std::shared_ptr<int> m_lifetime = std::make_shared<int>(0);
   HistoryStore m_history{defaultHistoryFile()};
   Timer m_historyTimer;
+  std::uint64_t m_historySequence = 0;
 
   // Document
   std::filesystem::path m_path;
