@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <format>
+#include <functional>
+#include <gio/gio.h>
 #include <linux/input-event-codes.h>
 
 namespace veilleuse {
@@ -18,6 +20,7 @@ constexpr float matchOpacity = 0.35F;
 constexpr float currentMatchOpacity = 0.55F;
 constexpr float selectionOpacity = 0.35F;
 constexpr int maxCopiedPages = 2000;
+constexpr int backgroundCopyPages = 20;
 } // namespace
 
 void Viewer::setFindBar(bool open) {
@@ -352,29 +355,70 @@ void Viewer::copySelection() {
     showNotice(std::format("Select at most {} pages to copy.", maxCopiedPages), true);
     return;
   }
-  std::string text;
-  for (int page = start.page; page <= end.page; ++page) {
-    const auto& size = m_layout.pages[static_cast<std::size_t>(page)];
-    PageRect area{0.0, 0.0, size.width, size.height};
-    if (start.page == end.page) {
-      area = {start.x, start.y, end.x, end.y};
-    } else if (page == start.page) {
-      area = {start.x, start.y, size.width, size.height};
-    } else if (page == end.page) {
-      area = {0.0, 0.0, end.x, end.y};
+  // Text of a long selection is read on a worker thread so the window stays responsive.
+  const auto collect = [start, end, pages = m_layout.pages](const PdfDocument& document) {
+    std::string text;
+    for (int page = start.page; page <= end.page; ++page) {
+      const auto& size = pages[static_cast<std::size_t>(page)];
+      PageRect area{0.0, 0.0, size.width, size.height};
+      if (start.page == end.page) {
+        area = {start.x, start.y, end.x, end.y};
+      } else if (page == start.page) {
+        area = {start.x, start.y, size.width, size.height};
+      } else if (page == end.page) {
+        area = {0.0, 0.0, end.x, end.y};
+      }
+      auto part = document.selectedText(page, area);
+      if (!text.empty() && !part.empty()) {
+        text += '\n';
+      }
+      text += part;
     }
-    auto part = m_document->selectedText(page, area);
-    if (!text.empty() && !part.empty()) {
-      text += '\n';
+    return text;
+  };
+  const auto deliver = [this](std::string text) {
+    if (text.empty()) {
+      showNotice("The selection has no text.");
+      return;
     }
-    text += part;
-  }
-  if (text.empty()) {
-    showNotice("The selection has no text.");
+    m_clipboard.setClipboardText(std::move(text));
+    showNotice("Copied to clipboard.");
+  };
+  if (end.page - start.page < backgroundCopyPages) {
+    deliver(collect(*m_document));
     return;
   }
-  m_clipboard.setClipboardText(std::move(text));
-  showNotice("Copied to clipboard.");
+  showNotice("Copying…");
+  struct Job {
+    std::filesystem::path path;
+    std::string password;
+    std::function<std::string(const PdfDocument&)> collect;
+    std::string text;
+  };
+  auto* task = g_task_new(nullptr, nullptr, +[](GObject*, GAsyncResult* result, gpointer data) {
+    const std::unique_ptr<Callback> callback(static_cast<Callback*>(data));
+    if (callback->lifetime.expired() || callback->generation != callback->viewer->m_generation) {
+      return;
+    }
+    auto& job = *static_cast<Job*>(g_task_get_task_data(G_TASK(result)));
+    auto& viewer = *callback->viewer;
+    if (job.text.empty()) {
+      viewer.showNotice("The selection has no text.");
+      return;
+    }
+    viewer.m_clipboard.setClipboardText(std::move(job.text));
+    viewer.showNotice("Copied to clipboard.");
+  }, new Callback{this, m_lifetime, m_generation});
+  g_task_set_task_data(task, new Job{m_path, m_password, collect, {}},
+                       +[](gpointer data) { delete static_cast<Job*>(data); });
+  g_task_run_in_thread(task, +[](GTask* task, gpointer, gpointer data, GCancellable*) {
+    auto& job = *static_cast<Job*>(data);
+    if (auto document = PdfDocument::open(job.path, job.password)) {
+      job.text = job.collect(*document);
+    }
+    g_task_return_boolean(task, true);
+  });
+  g_object_unref(task);
 }
 
 } // namespace veilleuse

@@ -15,6 +15,7 @@
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <format>
 #include <gio/gio.h>
@@ -60,6 +61,13 @@ std::string paperName(double widthMm, double heightMm) {
     }
   }
   return std::format("{:.0f} × {:.0f} mm", widthMm, heightMm);
+}
+
+// Compares page labels the way people type them: "IV" finds "iv".
+bool sameText(const std::string& a, const std::string& b) {
+  const std::unique_ptr<char, decltype(&g_free)> left(g_utf8_casefold(a.c_str(), -1), g_free);
+  const std::unique_ptr<char, decltype(&g_free)> right(g_utf8_casefold(b.c_str(), -1), g_free);
+  return std::string_view(left.get()) == right.get();
 }
 
 void place(Renderer& renderer, Node& node, float x, float y, float width, float height) {
@@ -171,8 +179,17 @@ void Viewer::buildFloating() {
                  .onSubmit = [this](const std::string& text) {
                    int page = 0;
                    const auto* end = text.data() + text.size();
-                   if (std::from_chars(text.data(), end, page).ec == std::errc{} && page >= 1) {
+                   const auto [stop, error] = std::from_chars(text.data(), end, page);
+                   if (error == std::errc{} && stop == end && page >= 1) {
                      goToPage(std::min(page, static_cast<int>(m_layout.pages.size())) - 1, std::nullopt, true);
+                   } else if (const auto label = std::ranges::find_if(m_layout.labels, [&text](const std::string& l) {
+                                return !l.empty() && sameText(l, text);
+                              });
+                              label != m_layout.labels.end()) {
+                     // Front matter is often numbered i, ii, iii; its labels work too.
+                     goToPage(static_cast<int>(label - m_layout.labels.begin()), std::nullopt, true);
+                   } else if (!text.empty()) {
+                     showNotice(std::format("There is no page “{}”.", text), true);
                    }
                    m_input.setFocus(nullptr);
                    updatePageIndicator();
