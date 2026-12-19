@@ -164,6 +164,7 @@ private:
   void bumpRenderKey();
   void layoutThumbnails(float width, float height);
   void scrollThumbnailsTo(int page);
+  int thumbDropSlot(float localY) const;
   void scrollBy(float dx, float dy);
   void goToPage(int page, std::optional<double> top = std::nullopt, bool remember = false);
   void stepPage(int delta);
@@ -317,7 +318,9 @@ private:
   int m_dragPage = -1;
   float m_dragY = 0.0F;
   bool m_draggingPages = false;
-  std::uint32_t m_keyModifiers = 0;
+  float m_dragCurrentY = 0.0F;
+  bool m_collapseOnRelease = false;
+  Box* m_dropMarker = nullptr;
   std::filesystem::path m_insertSource;
   Flex* m_organizerActions = nullptr;
 

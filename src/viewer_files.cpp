@@ -28,12 +28,14 @@ PdfPlan Viewer::pagePlan(std::string action) const {
     if (action == "extract" && !chosen) continue;
     if (action == "delete" && chosen) continue;
     plan.pages.push_back({0, page + 1, action == "rotate" && chosen ? 90 : 0});
+    // Page 0 of the inserted PDF stands for all of its pages; organize() counts them on its
+    // worker thread, because opening a large PDF here would block the window.
     if (action == "insert" && chosen && page == insertionAfter) {
-      for (int n = 1, total = pdfPageCount(plan.sources.back()); n <= total; ++n) plan.pages.push_back({1, n});
+      plan.pages.push_back({1, 0});
     }
   }
   if (action == "insert" && m_selectedPages.empty()) {
-    for (int n = 1, total = pdfPageCount(plan.sources.back()); n <= total; ++n) plan.pages.push_back({1, n});
+    plan.pages.push_back({1, 0});
   }
   return plan;
 }
@@ -160,6 +162,12 @@ void Viewer::organize(std::string action, fs::path target) {
   g_task_run_in_thread(task, +[](GTask* task, gpointer, gpointer data, GCancellable*) {
     auto& job = *static_cast<Job*>(data);
     try {
+      if (const auto all = std::ranges::find(job.plan.pages, PdfPage{1, 0}); all != job.plan.pages.end()) {
+        std::vector<PdfPage> inserted;
+        for (int n = 1, total = pdfPageCount(job.plan.sources[1]); n <= total; ++n) inserted.push_back({1, n});
+        const auto at = job.plan.pages.erase(all);
+        job.plan.pages.insert(at, inserted.begin(), inserted.end());
+      }
       if (job.action == "split") {
         // The last selected page closes a part; the remaining pages form the last part.
         auto original = job.plan.pages;

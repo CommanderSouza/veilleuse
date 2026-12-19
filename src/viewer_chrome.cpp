@@ -3,7 +3,6 @@
 #include "core/input/key_modifiers.h"
 #include "manual_layout.h"
 
-#include "core/input/key_modifiers.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "core/deferred_call.h"
 #include "panel_widgets.h"
@@ -264,8 +263,17 @@ void Viewer::buildSidebar() {
       .out = &m_thumbArea, .acceptedButtons = InputArea::buttonMask(BTN_LEFT),
       .cursorShape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER,
       .onMotion = [this](const InputArea::PointerData& event) {
-        if (m_dragPage >= 0 && std::abs(event.localY - m_dragY) > Style::dragStartThreshold)
+        if (m_dragPage < 0) {
+          return;
+        }
+        m_dragCurrentY = event.localY;
+        if (std::abs(event.localY - m_dragY) > Style::dragStartThreshold) {
           m_draggingPages = true;
+          m_collapseOnRelease = false;
+        }
+        if (m_draggingPages) {
+          m_surface.requestLayout();
+        }
       },
       .onPress = [this](const InputArea::PointerData& event) {
         if (m_thumbY.empty()) {
@@ -273,21 +281,28 @@ void Viewer::buildSidebar() {
         }
         if (!event.pressed) {
           if (m_draggingPages && m_dragPage >= 0) {
-            const float y = event.localY + m_thumbScroll;
-            const int slot = std::clamp(static_cast<int>(std::ranges::upper_bound(m_thumbY, y) - m_thumbY.begin()),
-                                        0, static_cast<int>(m_pageOrder.size()));
+            const int slot = thumbDropSlot(event.localY);
             std::vector<int> moving;
             for (int page : m_pageOrder) if (m_selectedPages.contains(page)) moving.push_back(page);
             const int removedBefore = static_cast<int>(std::ranges::count_if(
                 m_pageOrder.begin(), m_pageOrder.begin() + slot,
                 [this](int page) { return m_selectedPages.contains(page); }));
+            const auto previous = m_pageOrder;
             std::erase_if(m_pageOrder, [this](int page) { return m_selectedPages.contains(page); });
             const int before = std::clamp(slot - removedBefore, 0, static_cast<int>(m_pageOrder.size()));
             m_pageOrder.insert(m_pageOrder.begin() + before, moving.begin(), moving.end());
-            m_surface.requestLayout();
+            if (m_pageOrder != previous) {
+              showNotice("Pages moved. Save the new order with the Save page order button.");
+            }
+          } else if (m_collapseOnRelease && m_dragPage >= 0) {
+            // A plain click on a page of a larger selection keeps the selection for a drag; without
+            // a drag it selects just that page, as in a file manager.
+            m_selectedPages = {m_dragPage};
           }
           m_dragPage = -1;
           m_draggingPages = false;
+          m_collapseOnRelease = false;
+          m_surface.requestLayout();
           return;
         }
         const float y = event.localY + m_thumbScroll;
@@ -295,18 +310,23 @@ void Viewer::buildSidebar() {
         const int index = static_cast<int>(it - m_thumbY.begin()) - 1;
         if (index >= 0 && index < static_cast<int>(m_pageOrder.size())) {
           const int page = m_pageOrder[static_cast<std::size_t>(index)];
-          if (m_keyModifiers & KeyMod::Shift && m_selectionAnchor >= 0) {
+          const auto modifiers = m_connection.keyboardModifiers();
+          m_collapseOnRelease = false;
+          if (modifiers & KeyMod::Shift && m_selectionAnchor >= 0) {
             const auto anchor = std::ranges::find(m_pageOrder, m_selectionAnchor) - m_pageOrder.begin();
             for (int i = std::min(index, static_cast<int>(anchor)); i <= std::max(index, static_cast<int>(anchor)); ++i)
               m_selectedPages.insert(m_pageOrder[static_cast<std::size_t>(i)]);
-          } else if (m_keyModifiers & KeyMod::Ctrl) {
+          } else if (modifiers & KeyMod::Ctrl) {
             if (!m_selectedPages.erase(page)) m_selectedPages.insert(page);
           } else if (!m_selectedPages.contains(page)) {
             m_selectedPages = {page};
+          } else {
+            m_collapseOnRelease = m_selectedPages.size() > 1;
           }
           m_selectionAnchor = page;
           m_dragPage = page;
           m_dragY = event.localY;
+          m_dragCurrentY = event.localY;
           m_thumbFollowPage = page;
           goToPage(page, std::nullopt, true);
           m_surface.requestLayout();
@@ -320,6 +340,9 @@ void Viewer::buildSidebar() {
         return true;
       },
   }));
+  thumbs->addChild(ui::box({.out = &m_dropMarker, .fill = colorSpecFromRole(ColorRole::Primary),
+                            .styleRadius = 1.5F, .visible = false}));
+  m_dropMarker->setHitTestVisible(false);
   auto bar = std::make_unique<Scrollbar>();
   m_thumbScrollbar = bar.get();
   bar->setOnScrollChanged([this](float offset) {

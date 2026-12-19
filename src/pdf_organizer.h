@@ -16,6 +16,8 @@ struct PdfPage {
   std::size_t source = 0;
   int number = 1;
   int rotation = 0; // clockwise degrees relative to the source
+
+  bool operator==(const PdfPage&) const = default;
 };
 
 struct PdfPlan {

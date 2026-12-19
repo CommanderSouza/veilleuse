@@ -658,8 +658,32 @@ void Viewer::layoutThumbnails(float width, float height) {
     view.label->measure(renderer);
     view.label->arrange(renderer, {pad, itemY + imageHeight + 2.0F, width - 2 * pad, view.label->height()});
   }
+  m_dropMarker->setVisible(m_draggingPages);
+  if (m_draggingPages) {
+    // Show where the dragged pages land: in the gap above the slot's thumbnail.
+    const int slot = thumbDropSlot(m_dragCurrentY);
+    const float slotY = slot < count ? m_thumbY[static_cast<std::size_t>(slot)] : m_thumbHeight;
+    const float lineY = std::max(0.0F, slotY - m_thumbScroll - thumbSpacing / 2 - 3.0F);
+    m_dropMarker->arrange(renderer, {x - Style::spaceXs, lineY, thumbWidth + 2 * Style::spaceXs, 3.0F});
+  }
   m_thumbScrollbar->update(listHeight, m_thumbHeight, m_thumbScroll);
   m_thumbScrollbar->setPosition(width - Style::scrollbarWidth - 2.0F, 0.0F);
+}
+
+int Viewer::thumbDropSlot(float localY) const {
+  // A drop lands before the first thumbnail whose middle is below the pointer.
+  const float y = localY + m_thumbScroll;
+  const int count = static_cast<int>(m_thumbY.size());
+  int slot = 0;
+  while (slot < count) {
+    const float top = m_thumbY[static_cast<std::size_t>(slot)];
+    const float bottom = slot + 1 < count ? m_thumbY[static_cast<std::size_t>(slot) + 1] : m_thumbHeight;
+    if (y < (top + bottom) / 2) {
+      break;
+    }
+    ++slot;
+  }
+  return slot;
 }
 
 void Viewer::scrollThumbnailsTo(int page) {
