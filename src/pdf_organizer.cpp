@@ -12,12 +12,20 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace veilleuse {
 namespace fs = std::filesystem;
 namespace {
+std::string_view trimmed(std::string_view value) {
+  while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) value.remove_prefix(1);
+  while (!value.empty() && (value.back() == ' ' || value.back() == '\t')) value.remove_suffix(1);
+  return value;
+}
+
 int number(std::string_view value) {
+  value = trimmed(value);
   int result = 0;
   const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), result);
   if (value.empty() || error != std::errc{} || end != value.data() + value.size() || result <= 0) {
@@ -104,7 +112,12 @@ bool writePdf(const PdfPlan& plan, const fs::path& output) {
   for (const auto& source : plan.sources) {
     inputs.push_back(open(source));
     auto& pdf = *inputs.back();
-    signedInput |= signedFields(pdf.getRoot().getKey("/AcroForm").getKey("/Fields"));
+    // Ask with hasKey first: getKey on a missing dictionary makes qpdf print a warning.
+    if (auto root = pdf.getRoot(); root.hasKey("/AcroForm")) {
+      if (auto form = root.getKey("/AcroForm"); form.isDictionary() && form.hasKey("/Fields")) {
+        signedInput |= signedFields(form.getKey("/Fields"));
+      }
+    }
     auto& helper = QPDFPageDocumentHelper::get(pdf);
     helper.pushInheritedAttributesToPage();
     pages.push_back(helper.getAllPages());
@@ -135,6 +148,10 @@ bool writePdf(const PdfPlan& plan, const fs::path& output) {
   if (fd < 0) {
     throw std::system_error(errno, std::generic_category(), "Could not create temporary PDF");
   }
+  // mkstemp creates the file for its owner only; give the PDF the usual permissions instead.
+  const mode_t mask = umask(0);
+  umask(mask);
+  fchmod(fd, 0666 & ~mask);
   close(fd);
   struct Cleanup {
     fs::path path;

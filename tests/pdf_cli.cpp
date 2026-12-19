@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace fs = std::filesystem;
@@ -83,6 +84,16 @@ int main() {
     verify(folder / "in-part-1.pdf", {1, 2});
     verify(folder / "in-part-2.pdf", {3});
     verify(folder / "in-part-3.pdf", {4});
+    check(cli({"veilleuse", "pdf", "extract", input, "--pages", "3, 1 - 2", "-o", folder / "spaced.pdf"}) == 0,
+          "page lists may contain spaces");
+    verify(folder / "spaced.pdf", {3, 1, 2});
+    const mode_t mask = umask(022);
+    check(cli({"veilleuse", "pdf", "extract", input, "--pages", "1", "-o", folder / "mode.pdf"}) == 0, "mode");
+    umask(mask);
+    check((fs::status(folder / "mode.pdf").permissions() & fs::perms::others_read) != fs::perms::none,
+          "saved PDFs follow the umask instead of staying private");
+    check(cli({"veilleuse", "pdf", "rotate", input, "--pages", "1", "--angle", "ninety",
+               "-o", folder / "bad-angle.pdf"}) != 0, "a non-numeric angle is rejected");
     check(cli({"veilleuse", "pdf", "extract", input, "--pages", "1", "-o", input}) != 0, "no overwrite input");
     check(cli({"veilleuse", "pdf", "extract", input, "--pages", "1", "-o", folder / "extract.pdf"}) != 0,
           "no overwrite existing output");

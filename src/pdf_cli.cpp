@@ -3,6 +3,7 @@
 #include "pdf_organizer.h"
 
 #include <algorithm>
+#include <charconv>
 #include <filesystem>
 #include <format>
 #include <iostream>
@@ -13,6 +14,19 @@
 #include <vector>
 
 using namespace veilleuse;
+
+namespace {
+int integer(std::string_view option, const std::string& value) {
+  int result = 0;
+  const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), result);
+  if (value.empty() || error != std::errc{} || end != value.data() + value.size()) {
+    throw std::runtime_error(std::format("{} needs a whole number, not \"{}\".", option, value));
+  }
+  return result;
+}
+
+constexpr auto signatureWarning = "Warning: rewriting a digitally signed PDF invalidates its signature.";
+} // namespace
 
 int runPdfCli(int argc, char* argv[]) {
   try {
@@ -36,8 +50,8 @@ int runPdfCli(int argc, char* argv[]) {
         const std::string value = argv[i];
         if (arg == "-o") output = value;
         else if (arg == "--pages") selection = value;
-        else if (arg == "--angle") angle = std::stoi(value);
-        else if (arg == "--at") at = std::stoi(value);
+        else if (arg == "--angle") angle = integer(arg, value);
+        else if (arg == "--at") at = integer(arg, value);
         else passwordFile = value;
       } else if (arg.starts_with('-')) {
         throw std::runtime_error(std::format("Unknown option: {}.", arg));
@@ -111,22 +125,24 @@ int runPdfCli(int argc, char* argv[]) {
         start = ends[i] + 1;
       }
       start = 1;
+      bool signedInput = false;
       for (std::size_t i = 0; i < ends.size(); ++i) {
         plan.pages.clear();
         for (int page = start; page <= ends[i]; ++page) plan.pages.push_back({0, page});
         const auto target = std::format("{}-part-{}.pdf", std::filesystem::path(inputs[0]).stem().string(), i + 1);
-        if (writePdf(plan, std::filesystem::path(inputs[0]).parent_path() / target)) {
-          std::println(stderr, "Warning: rewriting a digitally signed PDF invalidates its signature.");
-        }
+        const auto path = std::filesystem::path(inputs[0]).parent_path() / target;
+        signedInput |= writePdf(plan, path);
+        std::println("{}", path.string());
         start = ends[i] + 1;
       }
+      if (signedInput) std::println(stderr, "{}", signatureWarning);
       return 0;
     } else {
       throw std::runtime_error("Unknown PDF operation.");
     }
     if (plan.pages.empty()) throw std::runtime_error("Cannot create a PDF with no pages.");
     if (writePdf(plan, output)) {
-      std::println(stderr, "Warning: rewriting a digitally signed PDF invalidates its signature.");
+      std::println(stderr, "{}", signatureWarning);
     }
     return 0;
   } catch (const std::exception& error) {
