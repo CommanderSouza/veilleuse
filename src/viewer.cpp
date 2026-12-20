@@ -37,6 +37,7 @@ Viewer::Viewer(WaylandConnection& connection, RenderContext& renderer, TextInput
   m_surface.setAnimationManager(&m_animations);
   m_surface.setSceneRoot(m_root.get());
   m_surface.setPrepareFrameCallback([this](bool, bool) { prepareFrame(); });
+  m_surface.setClosedCallback([this] { closeRequested(); });
   m_surface.setConfigureCallback([this](std::uint32_t, std::uint32_t) { m_surface.requestLayout(); });
   if (!m_surface.initialize(nullptr, {.width = 980, .height = 760, .minWidth = 460, .minHeight = 320,
                                       .title = "Veilleuse", .appId = VEILLEUSE_APP_ID})) {
@@ -120,7 +121,8 @@ void Viewer::pointer(const PointerEvent& event) {
   case PointerEvent::Type::Motion: m_input.pointerMotion(x, y, event.serial); break;
   case PointerEvent::Type::Button:
     if (!m_input.pointerButton(x, y, event.button, event.pressed, event.serial, event.time, event.touch)
-        && event.button == BTN_LEFT && event.pressed && y < headerHeight && !m_dialogShade->visible()) {
+        && event.button == BTN_LEFT && event.pressed && y < headerHeight && !m_dialogShade->visible()
+        && !m_discardShade->visible()) {
       m_surface.beginMove(event.serial);
     }
     break;
@@ -142,6 +144,18 @@ void Viewer::key(const KeyboardEvent& event) {
       setStatus("This document is locked.", false);
     } else if (event.sym == XKB_KEY_Tab || event.sym == XKB_KEY_ISO_Left_Tab) {
       m_input.cycleTabFocusInSubtree(m_dialog, event.modifiers & KeyMod::Shift);
+    } else {
+      m_input.keyEvent(event.sym, event.utf32, event.modifiers, true, event.preedit);
+    }
+    return;
+  }
+  if (m_discardShade->visible()) {
+    if (event.sym == XKB_KEY_Escape) {
+      m_discardShade->setVisible(false);
+      m_afterDiscard = nullptr;
+      m_input.setFocus(nullptr);
+    } else if (event.sym == XKB_KEY_Tab || event.sym == XKB_KEY_ISO_Left_Tab) {
+      m_input.cycleTabFocusInSubtree(m_discardDialog, event.modifiers & KeyMod::Shift);
     } else {
       m_input.keyEvent(event.sym, event.utf32, event.modifiers, true, event.preedit);
     }
@@ -171,6 +185,7 @@ void Viewer::key(const KeyboardEvent& event) {
       case XKB_KEY_q: m_surface.close(); return;
       case XKB_KEY_f: setFindBar(true); return;
       case XKB_KEY_r: reload(); return;
+      case XKB_KEY_p: print(); return;
       case XKB_KEY_s:
         if (shift) {
           saveCopy(false);

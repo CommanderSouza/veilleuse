@@ -14,6 +14,7 @@
 #include <compare>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -46,6 +47,13 @@ class Clipboard;
 class PdfWorker;
 struct LoadedDocument;
 
+// Lets the window stay open when the compositor asks to close it (xdg_toplevel.close).
+class Window : public ToplevelSurface {
+public:
+  using ToplevelSurface::ToplevelSurface;
+  void keepOpen() { setRunning(true); }
+};
+
 class Viewer {
 public:
   Viewer(WaylandConnection& connection, RenderContext& renderer, TextInputService& textInput, Clipboard& clipboard,
@@ -62,7 +70,7 @@ private:
   enum class Panel : std::uint8_t { None, Properties, Shortcuts };
   enum class PropertiesTab : std::uint8_t { Document, Signatures };
   enum class MenuAction : std::uint8_t {
-    Open, OpenWith, Folder, Reload, SaveCopy, Unlock, Dual, Night, RotateLeft, RotateRight, Properties, Shortcuts
+    Open, OpenWith, Folder, Reload, Print, SaveCopy, Unlock, Dual, Night, RotateLeft, RotateRight, Properties, Shortcuts
   };
 
   // Document space: logical pixels at the current zoom, before scrolling.
@@ -139,6 +147,7 @@ private:
   void buildPanels();
   void buildMenu();
   void buildDialog();
+  void buildDiscardDialog();
   float layoutChrome(float width, float height);
   void layoutFloating(float width, float height);
   void layoutPanels(float width, float height, float top);
@@ -214,6 +223,10 @@ private:
   void askPassword(bool retry);
   void watchFile();
   void reload();
+  // Runs proceed now, or once the user has decided about an unsaved page order.
+  void confirmDiscard(std::function<void()> proceed);
+  void closeRequested();
+  void print();
   void rememberState();
   void saveHistory();
   bool ensurePortal();
@@ -222,9 +235,10 @@ private:
   // Both ask where to save. Unlock writes a copy without password or restrictions, with qpdf.
   void saveCopy(bool unlock);
   void writeCopy(const std::string& target, bool unlock);
-  void chooseOrganizedOutput(std::string action);
+  // After saves a "reorder" (the Save choice of the unsaved-order prompt), then carries on with the user's action.
+  void chooseOrganizedOutput(std::string action, std::function<void()> after = {});
   void chooseInsert();
-  void organize(std::string action, std::filesystem::path target);
+  void organize(std::string action, std::filesystem::path target, std::function<void()> after = {});
   PdfPlan pagePlan(std::string action) const;
   void openFolder();
   void openUri(const std::string& uri, bool trusted = false);
@@ -235,7 +249,7 @@ private:
   Clipboard& m_clipboard;
   AnimationManager m_animations;
   std::unique_ptr<Box> m_root;
-  ToplevelSurface m_surface;
+  Window m_surface;
   InputDispatcher m_input;
   std::shared_ptr<int> m_lifetime = std::make_shared<int>(0);
   HistoryStore m_history{defaultHistoryFile()};
@@ -380,6 +394,13 @@ private:
   Flex* m_dialog = nullptr;
   Label* m_dialogMessage = nullptr;
   Input* m_passwordInput = nullptr;
+
+  Box* m_discardShade = nullptr;
+  Flex* m_discardDialog = nullptr;
+  Label* m_discardMessage = nullptr;
+  Button* m_discardSave = nullptr;
+  std::function<void()> m_afterDiscard;
+  bool m_closeApproved = false;
 
   std::vector<SignatureDetails> m_signatures;
   bool m_checkingSignatures = false;

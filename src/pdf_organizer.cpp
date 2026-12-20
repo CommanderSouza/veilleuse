@@ -122,7 +122,14 @@ int pdfPageCount(const PdfSource& source) {
   return static_cast<int>(QPDFPageDocumentHelper(*pdf).getAllPages().size());
 }
 
-bool writePdf(const PdfPlan& plan, const fs::path& output) {
+bool pageOrderChanged(const std::vector<int>& order) {
+  for (std::size_t i = 0; i < order.size(); ++i) {
+    if (order[i] != static_cast<int>(i)) return true;
+  }
+  return false;
+}
+
+bool writePdf(const PdfPlan& plan, const fs::path& output, bool decrypt) {
   if (plan.sources.empty() || plan.pages.empty() || output.empty()) {
     throw std::runtime_error("Choose input pages and an output file.");
   }
@@ -171,7 +178,7 @@ bool writePdf(const PdfPlan& plan, const fs::path& output) {
     }
   }
 
-  writeAtomically(result, target, false);
+  writeAtomically(result, target, false, decrypt);
   return signedInput;
 }
 

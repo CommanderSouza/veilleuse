@@ -87,6 +87,7 @@ void Viewer::buildScene() {
   buildHeader();
   buildMenu();
   buildDialog();
+  buildDiscardDialog();
   syncControls();
 }
 
@@ -426,6 +427,7 @@ void Viewer::buildPanels() {
                  {"Sidebar", "F9"},
                  {"Fullscreen", "F11"}});
   group("Document", {{"Open / open with", "Ctrl+O / Ctrl+Shift+O"},
+                     {"Print", "Ctrl+P"},
                      {"Find / next / previous", "Ctrl+F / F3 or Enter / Shift+F3 or Shift+Enter"},
                      {"Copy / select all", "Ctrl+C / Ctrl+A"},
                      {"Reload", "Ctrl+R"},
@@ -495,6 +497,41 @@ void Viewer::buildDialog() {
   m_root->addChild(std::move(shade));
 }
 
+void Viewer::buildDiscardDialog() {
+  const auto cancel = [this] {
+    m_discardShade->setVisible(false);
+    m_afterDiscard = nullptr;
+    m_input.setFocus(nullptr);
+  };
+  auto shade = ui::box({.out = &m_discardShade, .fill = colorSpecFromRole(ColorRole::Scrim, dialogScrimOpacity),
+                        .visible = false});
+  shade->setZIndex(21);
+  shade->addChild(std::make_unique<InputArea>());
+  shade->addChild(ui::column(
+      {.out = &m_discardDialog, .align = FlexAlign::Stretch, .gap = Style::spaceMd, .padding = Style::spaceLg,
+       .fill = colorSpecFromRole(ColorRole::SurfaceContainerHigh), .styleRadius = Style::radiusLg},
+      ui::label({.text = "Unsaved Page Order", .fontSize = Style::fontSizeBody, .fontWeight = FontWeight::SemiBold}),
+      ui::label({.out = &m_discardMessage, .fontSize = Style::fontSizeBody,
+                 .color = colorSpecFromRole(ColorRole::OnSurfaceVariant), .maxLines = 0}),
+      ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .gap = Style::spaceSm},
+              ui::button({.text = "Cancel", .controlHeight = Style::controlHeightSm, .variant = ButtonVariant::Ghost,
+                          .onClick = cancel}),
+              ui::button({.text = "Discard", .controlHeight = Style::controlHeightSm,
+                          .variant = ButtonVariant::Destructive, .onClick = [this] {
+                            m_discardShade->setVisible(false);
+                            m_input.setFocus(nullptr);
+                            if (auto proceed = std::exchange(m_afterDiscard, nullptr)) proceed();
+                          }}),
+              ui::button({.out = &m_discardSave, .text = "Save…", .controlHeight = Style::controlHeightSm,
+                          .variant = ButtonVariant::Primary, .onClick = [this] {
+                            if (m_portalCancel) return; // another chooser is open
+                            m_discardShade->setVisible(false);
+                            m_input.setFocus(nullptr);
+                            chooseOrganizedOutput("reorder", std::exchange(m_afterDiscard, nullptr));
+                          }}))));
+  m_root->addChild(std::move(shade));
+}
+
 float Viewer::layoutChrome(float width, float height) {
   auto& renderer = m_surface.renderTarget().renderer();
   const bool overlay = m_surface.fullscreen();
@@ -542,6 +579,14 @@ float Viewer::layoutChrome(float width, float height) {
     m_dialogMessage->setMaxWidth(std::max(1.0F, dialog - 2 * Style::spaceLg));
     const float dialogHeight = m_dialog->measure(renderer, {.minWidth = dialog, .maxWidth = dialog}).height;
     place(renderer, *m_dialog, (width - dialog) / 2, (height - dialogHeight) / 2, dialog, dialogHeight);
+  }
+  if (m_discardShade->visible()) {
+    const float dialog = std::min(width - 2 * Style::spaceMd, dialogWidth);
+    place(renderer, *m_discardShade, 0, 0, width, height);
+    place(renderer, *m_discardShade->children().front(), 0, 0, width, height);
+    m_discardMessage->setMaxWidth(std::max(1.0F, dialog - 2 * Style::spaceLg));
+    const float dialogHeight = m_discardDialog->measure(renderer, {.minWidth = dialog, .maxWidth = dialog}).height;
+    place(renderer, *m_discardDialog, (width - dialog) / 2, (height - dialogHeight) / 2, dialog, dialogHeight);
   }
   return overlay && !m_findBar->visible() && !m_signatureBar->visible() ? 0.0F : top;
 }
@@ -595,6 +640,8 @@ void Viewer::setMenu(bool open) {
          .glyph = "folder"},
         {.id = static_cast<int>(MenuAction::Reload), .label = "Reload", .enabled = !m_path.empty(),
          .glyph = "refresh", .shortcut = "Ctrl+R"},
+        {.id = static_cast<int>(MenuAction::Print), .label = "Print…", .enabled = loaded, .glyph = "printer",
+         .shortcut = "Ctrl+P"},
         {.id = static_cast<int>(MenuAction::SaveCopy), .label = "Save a Copy…", .enabled = !m_path.empty(),
          .glyph = "device-floppy", .shortcut = "Ctrl+Shift+S"},
         {.id = static_cast<int>(MenuAction::Unlock), .label = "Save Unlocked Copy…", .enabled = loaded,
@@ -628,6 +675,7 @@ void Viewer::runMenuAction(MenuAction action) {
   case MenuAction::OpenWith: openWith(); break;
   case MenuAction::Folder: openFolder(); break;
   case MenuAction::Reload: reload(); break;
+  case MenuAction::Print: print(); break;
   case MenuAction::SaveCopy: saveCopy(false); break;
   case MenuAction::Unlock: saveCopy(true); break;
   case MenuAction::Dual: setDual(!m_state.dual); break;

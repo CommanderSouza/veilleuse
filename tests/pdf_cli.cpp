@@ -133,6 +133,21 @@ int main() {
       refused = true;
     }
     check(refused, "the source is never replaced");
+    // Printing: the copy follows the on-screen order and drops the password the print service lacks.
+    check(!pageOrderChanged({}) && !pageOrderChanged({0, 1, 2}), "the original order is not a change");
+    check(pageOrderChanged({1, 0, 2}) && pageOrderChanged({0, 2}), "moved or missing pages are a change");
+    PdfPlan printPlan;
+    printPlan.sources.push_back({locked, "secret"});
+    for (int page : {3, 1, 0, 2}) printPlan.pages.push_back({0, page + 1, 0});
+    check(!writePdf(printPlan, folder / "print.pdf", true), "print copy of an unsigned file");
+    verify(folder / "print.pdf", {4, 2, 1, 3});
+    QPDF printed;
+    printed.processFile((folder / "print.pdf").c_str());
+    check(!printed.isEncrypted(), "print copy needs no password");
+    writePdf(printPlan, folder / "kept-lock.pdf");
+    QPDF kept;
+    kept.processFile((folder / "kept-lock.pdf").c_str(), "secret");
+    check(kept.isEncrypted(), "other saves keep the protection");
     check(cli({"veilleuse", "pdf", "extract", input, "--pages", "1", "-o", folder / "extract.pdf"}) != 0,
           "no overwrite existing output");
     check(cli({"veilleuse", "pdf", "extract", input, "--pages", "0", "-o", folder / "bad.pdf"}) != 0,

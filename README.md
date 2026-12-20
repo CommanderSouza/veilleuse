@@ -99,6 +99,7 @@ when the file changes on disk and keeps your position.
 | `F10` / `F1` / `Alt+Enter` | Main menu / shortcuts / properties |
 | `F11` / `Esc` | Fullscreen / close the current panel or leave fullscreen |
 | `Ctrl+O` / `Ctrl+Shift+O` | Open / open with another application |
+| `Ctrl+P` | Print |
 | `Ctrl+Shift+S` | Save a copy |
 | `Ctrl+R` | Reload |
 | `Ctrl+W` or `Ctrl+Q` | Close the window |
@@ -113,7 +114,25 @@ recent documents are kept.
 
 Pages render off the UI thread in tiles, so large pages and deep zoom stay smooth.
 Annotations and form fields are displayed but cannot be edited. Veilleuse does not
-print or present; **Open With…** (Ctrl+Shift+O) hands the document to an application that does.
+present, but it prints (below); **Open With…** (Ctrl+Shift+O) hands the document to
+another application.
+
+## Print
+
+**Print…** (Ctrl+P) opens the desktop print dialog through the XDG Print portal
+(`org.freedesktop.portal.Print`). It prints what you see: if you rearranged pages in the
+thumbnails without saving, the printout follows that new order, and a password-protected
+document is printed after you unlocked it. For these two cases Veilleuse first writes a
+temporary copy in `$XDG_CACHE_HOME/veilleuse/` and removes it when the job has been handed on.
+An unchanged, unprotected file is sent as it is. Rotation with Ctrl+←/→ is a reading aid and is
+not printed.
+
+## Unsaved page order
+
+A page order you changed in the thumbnails exists only in the window until you save it.
+Closing the window, reloading (Ctrl+R, or the file changing on disk), opening another
+document or opening an unlocked copy asks first: **Save…** writes the order as a new PDF and
+then carries on, **Discard** drops it, **Cancel** stays.
 
 ## Noctalia colors
 
@@ -134,7 +153,7 @@ for **Open With**. It does not change your default PDF viewer.
 From the project root, create the local source archive and run `makepkg`:
 
 ```sh
-tar -czf packaging/arch/veilleuse-0.4.0.tar.gz --transform='s,^,veilleuse-0.4.0/,' \
+tar -czf packaging/arch/veilleuse-0.5.0.tar.gz --transform='s,^,veilleuse-0.5.0/,' \
   meson.build src assets subprojects/luciole.wrap subprojects/packagefiles tests LICENSE README.md
 makepkg -D packaging/arch
 ```

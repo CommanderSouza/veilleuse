@@ -2,6 +2,7 @@
 
 #include "pdf_worker.h"
 #include "ui/controls/box.h"
+#include "ui/controls/button.h"
 #include "ui/controls/glyph.h"
 #include "ui/controls/input.h"
 #include "ui/controls/label.h"
@@ -11,7 +12,9 @@
 #include <format>
 #include <gio/gio.h>
 #include <libportal/portal.h>
+#include <cstdlib>
 #include <thread>
+#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -40,7 +43,7 @@ PdfPlan Viewer::pagePlan(std::string action) const {
   return plan;
 }
 
-void Viewer::chooseOrganizedOutput(std::string action) {
+void Viewer::chooseOrganizedOutput(std::string action, std::function<void()> after) {
   if (m_path.empty() || m_portalCancel || !ensurePortal()) return;
   if ((action == "extract" || action == "delete" || action == "rotate" || action == "split")
       && m_selectedPages.empty()) {
@@ -59,6 +62,7 @@ void Viewer::chooseOrganizedOutput(std::string action) {
     Viewer* viewer;
     std::weak_ptr<int> lifetime;
     std::string action;
+    std::function<void()> after;
   };
   m_portalCancel = g_cancellable_new();
   xdp_portal_save_file(m_portal, nullptr, "Save Organized PDF", name.c_str(), m_path.parent_path().c_str(),
@@ -75,7 +79,7 @@ void Viewer::chooseOrganizedOutput(std::string action) {
           const char** uris = nullptr;
           if (g_variant_lookup(response.get(), "uris", "^a&s", &uris) && uris && uris[0]) {
             const std::unique_ptr<char, decltype(&g_free)> path(g_filename_from_uri(uris[0], nullptr, nullptr), g_free);
-            if (path) viewer.organize(request->action, path.get());
+            if (path) viewer.organize(request->action, path.get(), std::move(request->after));
             else viewer.showNotice("Choose a local output file.", true);
           }
           g_free(static_cast<gpointer>(uris));
@@ -83,7 +87,7 @@ void Viewer::chooseOrganizedOutput(std::string action) {
           viewer.showNotice(error->message, true);
         }
         g_clear_error(&error);
-      }, new Request{this, m_lifetime, std::move(action)});
+      }, new Request{this, m_lifetime, std::move(action), std::move(after)});
 }
 
 void Viewer::chooseInsert() {
@@ -114,7 +118,7 @@ void Viewer::chooseInsert() {
       }, new Callback{this, m_lifetime});
 }
 
-void Viewer::organize(std::string action, fs::path target) {
+void Viewer::organize(std::string action, fs::path target, std::function<void()> after) {
   PdfPlan plan;
   try {
     plan = pagePlan(action);
@@ -127,6 +131,7 @@ void Viewer::organize(std::string action, fs::path target) {
     fs::path target;
     std::string action;
     std::vector<int> boundaries;
+    std::function<void()> after;
     bool signedInput = false;
     std::string error;
   };
@@ -154,10 +159,12 @@ void Viewer::organize(std::string action, fs::path target) {
     else {
       viewer.showNotice(job.signedInput ? "Saved. Warning: digital signatures are invalidated."
                                         : "Saved organized PDF.");
-      viewer.openDocument(job.target);
+      if (job.after) job.after();
+      else viewer.openDocument(job.target);
     }
   }, new Callback{this, m_lifetime});
-  g_task_set_task_data(task, new Job{std::move(plan), std::move(target), std::move(action), std::move(boundaries)},
+  g_task_set_task_data(task, new Job{std::move(plan), std::move(target), std::move(action), std::move(boundaries),
+                                     std::move(after)},
                        +[](gpointer data) { delete static_cast<Job*>(data); });
   g_task_run_in_thread(task, +[](GTask* task, gpointer, gpointer data, GCancellable*) {
     auto& job = *static_cast<Job*>(data);
@@ -438,8 +445,36 @@ void Viewer::watchFile() {
 
 void Viewer::reload() {
   if (!m_path.empty() && !m_loading) {
-    openDocument(m_path, m_password, true);
+    confirmDiscard([this] { openDocument(m_path, m_password, true); });
   }
+}
+
+void Viewer::confirmDiscard(std::function<void()> proceed) {
+  if (!pageOrderChanged(m_pageOrder)) {
+    proceed();
+    return;
+  }
+  if (m_discardShade->visible()) {
+    return;
+  }
+  m_afterDiscard = std::move(proceed);
+  m_discardMessage->setText(std::format("The new page order of “{}” has not been saved. Save it as a new PDF, "
+                                        "or discard it and lose the changes.", displayName(m_path)));
+  m_discardShade->setVisible(true);
+  setMenu(false);
+  m_input.setFocus(m_discardSave->inputArea());
+  m_surface.requestLayout();
+}
+
+void Viewer::closeRequested() {
+  if (m_closeApproved || !pageOrderChanged(m_pageOrder)) {
+    return;
+  }
+  m_surface.keepOpen();
+  confirmDiscard([this] {
+    m_closeApproved = true;
+    m_surface.close();
+  });
 }
 
 void Viewer::rememberState() {
@@ -524,7 +559,7 @@ void Viewer::chooseFile() {
     if (g_variant_lookup(selection.get(), "uris", "^a&s", &uris) && uris && uris[0]) {
       const std::unique_ptr<char, decltype(&g_free)> path(g_filename_from_uri(uris[0], nullptr, nullptr), g_free);
       if (path) {
-        viewer.openDocument(path.get());
+        viewer.confirmDiscard([&viewer, file = fs::path(path.get())] { viewer.openDocument(file); });
       } else {
         viewer.showNotice("Choose a file on this computer.", true);
       }
@@ -556,6 +591,112 @@ void Viewer::openWith() {
     }
     g_clear_error(&error);
   }, new Callback{this, m_lifetime});
+}
+
+namespace {
+// One print request, handed from the print dialog to the PDF writer and on to the print service.
+struct PrintJob {
+  Viewer* viewer;
+  std::weak_ptr<int> lifetime;
+  std::uint32_t token = 0;
+  std::string title;
+  PdfPlan plan;
+  bool copy = false;
+  fs::path folder;
+  fs::path file;
+  std::string error;
+  PrintJob(const PrintJob&) = delete;
+  PrintJob& operator=(const PrintJob&) = delete;
+  PrintJob(Viewer* owner, std::weak_ptr<int> life) : viewer(owner), lifetime(std::move(life)) {}
+  ~PrintJob() {
+    if (!folder.empty()) {
+      std::error_code ignored;
+      fs::remove_all(folder, ignored);
+    }
+  }
+};
+} // namespace
+
+// Prints what the window shows: the file itself, or a temporary copy in the current page order
+// (and without a password, which the print service could not enter).
+void Viewer::print() {
+  if (m_layout.pages.empty() || m_portalCancel || !ensurePortal()) {
+    return;
+  }
+  m_portalCancel = g_cancellable_new();
+  auto* job = new PrintJob(this, m_lifetime);
+  job->title = displayName(m_path);
+  job->file = m_path;
+  job->copy = pageOrderChanged(m_pageOrder) || !m_password.empty();
+  if (job->copy) {
+    job->plan = pagePlan("reorder");
+  }
+  xdp_portal_prepare_print(m_portal, nullptr, std::format("Print {}", job->title).c_str(), nullptr, nullptr,
+      XDP_PRINT_FLAG_NONE, m_portalCancel, +[](GObject* portal, GAsyncResult* result, gpointer data) {
+    std::unique_ptr<PrintJob> job(static_cast<PrintJob*>(data));
+    GError* error = nullptr;
+    const std::unique_ptr<GVariant, decltype(&g_variant_unref)> settings(
+        xdp_portal_prepare_print_finish(XDP_PORTAL(portal), result, &error), g_variant_unref);
+    if (job->lifetime.expired()) {
+      g_clear_error(&error);
+      return;
+    }
+    auto& viewer = *job->viewer;
+    if (!settings || !g_variant_lookup(settings.get(), "token", "u", &job->token)) {
+      g_clear_object(&viewer.m_portalCancel);
+      if (error && !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+        viewer.showNotice(error->message, true);
+      }
+      g_clear_error(&error);
+      return;
+    }
+    const auto submit = +[](GObject*, GAsyncResult*, gpointer data) {
+      std::unique_ptr<PrintJob> job(static_cast<PrintJob*>(data));
+      if (job->lifetime.expired()) return;
+      auto& viewer = *job->viewer;
+      if (!job->error.empty()) {
+        g_clear_object(&viewer.m_portalCancel);
+        viewer.showNotice(std::format("Could not prepare the pages: {}", job->error), true);
+        return;
+      }
+      auto* raw = job.release();
+      xdp_portal_print_file(raw->viewer->m_portal, nullptr, raw->title.c_str(), raw->token, raw->file.c_str(),
+          XDP_PRINT_FLAG_NONE, raw->viewer->m_portalCancel, +[](GObject* portal, GAsyncResult* result, gpointer data) {
+        const std::unique_ptr<PrintJob> job(static_cast<PrintJob*>(data));
+        GError* error = nullptr;
+        xdp_portal_print_file_finish(XDP_PORTAL(portal), result, &error);
+        if (!job->lifetime.expired()) {
+          auto& viewer = *job->viewer;
+          g_clear_object(&viewer.m_portalCancel);
+          if (!error) viewer.showNotice(std::format("Sent “{}” to the printer.", job->title));
+          else if (!g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) viewer.showNotice(error->message, true);
+        }
+        g_clear_error(&error);
+      }, raw);
+    };
+    if (!job->copy) {
+      submit(nullptr, nullptr, job.release());
+      return;
+    }
+    auto* task = g_task_new(nullptr, nullptr, submit, job.get());
+    g_task_set_task_data(task, job.release(), nullptr);
+    g_task_run_in_thread(task, +[](GTask* task, gpointer, gpointer data, GCancellable*) {
+      auto& job = *static_cast<PrintJob*>(data);
+      try {
+        auto folder = (fs::path(g_get_user_cache_dir()) / "veilleuse");
+        fs::create_directories(folder);
+        auto pattern = (folder / "print-XXXXXX").string();
+        if (!mkdtemp(pattern.data())) throw std::system_error(errno, std::generic_category(), "No cache folder");
+        job.folder = pattern;
+        job.file = job.folder / (fs::path(job.title).stem().string() + ".pdf");
+        writePdf(job.plan, job.file, true);
+      } catch (const std::exception& error) {
+        job.error = error.what();
+      }
+      g_task_return_boolean(task, true);
+    });
+    g_object_unref(task);
+  }, job);
 }
 
 void Viewer::openFolder() {
@@ -685,7 +826,7 @@ void Viewer::writeCopy(const std::string& target, bool unlock) {
     viewer.showNotice(job.encrypted
         ? std::format("Saved an unlocked copy as “{}”.", name)
         : std::format("This PDF has no password or restrictions; saved a plain copy as “{}”.", name));
-    viewer.openDocument(job.target);
+    viewer.confirmDiscard([&viewer, target = job.target] { viewer.openDocument(target); });
   }, new Callback{this, m_lifetime});
   g_task_set_task_data(task, new Job{.source = {m_path, m_password}, .target = target},
                        +[](gpointer data) { delete static_cast<Job*>(data); });

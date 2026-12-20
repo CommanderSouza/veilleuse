@@ -27,8 +27,12 @@ struct PdfPlan {
 
 std::vector<int> parsePages(const std::string& specification, int count);
 int pdfPageCount(const PdfSource& source);
-// Returns true if any input contains a signature; rewriting invalidates it.
-bool writePdf(const PdfPlan& plan, const std::filesystem::path& output);
+// True when the pages are no longer in their original order (order holds zero-based source pages).
+bool pageOrderChanged(const std::vector<int>& order);
+
+// Returns true if any input contains a signature; rewriting invalidates it. With decrypt the
+// output carries no password or restrictions (for handing to a printer service).
+bool writePdf(const PdfPlan& plan, const std::filesystem::path& output, bool decrypt = false);
 
 // Writes a copy of source without its password and restrictions. The output may replace an
 // existing file (never the source). Returns false when the source was not encrypted at all.
