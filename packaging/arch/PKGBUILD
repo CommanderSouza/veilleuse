@@ -8,6 +8,7 @@ depends=(
   'cairo' 'fontconfig' 'freetype2' 'glib2' 'glibc' 'harfbuzz' 'hicolor-icon-theme'
   'libgcc' 'libglvnd' 'libportal' 'libstdc++' 'libxkbcommon' 'pango' 'poppler-glib'
   'qpdf' 'shared-mime-info' 'wayland' 'xdg-desktop-portal'
+  'tomlplusplus'
 )
 makedepends=('meson' 'ninja' 'nlohmann-json' 'pkgconf' 'stb' 'tomlplusplus' 'wayland-protocols')
 checkdepends=('desktop-file-utils')
